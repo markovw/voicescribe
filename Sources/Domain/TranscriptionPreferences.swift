@@ -9,6 +9,6 @@ struct TranscriptionPreferences {
     /// Applies only to files with several audio tracks.
     var oneSpeakerPerSource = true
     var vocabulary = ""
-    var cloudLanguage = CloudLanguage.russian
+    var cloudLanguage = CloudLanguage.english
 }
 

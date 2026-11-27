@@ -1,6 +1,8 @@
 import Foundation
 
 struct UserDefaultsPreferences: PreferencesStoring {
+    /// Versioned so the former Russian default does not carry over; English is the default.
+    static let cloudLanguageKey = "deepgramLanguage"
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults? = nil) {
@@ -16,7 +18,7 @@ struct UserDefaultsPreferences: PreferencesStoring {
             voiceModel: defaults.string(forKey: "voiceModel").flatMap(VoiceModel.init(rawValue:)) ?? .automatic,
             oneSpeakerPerSource: defaults.object(forKey: "oneSpeakerPerSource") == nil || defaults.bool(forKey: "oneSpeakerPerSource"),
             vocabulary: defaults.string(forKey: "transcriptionVocabulary") ?? "",
-            cloudLanguage: defaults.string(forKey: "cloudLanguage").flatMap(CloudLanguage.init(rawValue:)) ?? .russian)
+            cloudLanguage: defaults.string(forKey: Self.cloudLanguageKey).flatMap(CloudLanguage.init(rawValue:)) ?? .english)
     }
 
     func save(_ preferences: TranscriptionPreferences) {
@@ -27,6 +29,6 @@ struct UserDefaultsPreferences: PreferencesStoring {
         defaults.set(preferences.voiceModel.rawValue, forKey: "voiceModel")
         defaults.set(preferences.oneSpeakerPerSource, forKey: "oneSpeakerPerSource")
         defaults.set(preferences.vocabulary, forKey: "transcriptionVocabulary")
-        defaults.set(preferences.cloudLanguage.rawValue, forKey: "cloudLanguage")
+        defaults.set(preferences.cloudLanguage.rawValue, forKey: Self.cloudLanguageKey)
     }
 }

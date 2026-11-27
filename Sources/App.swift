@@ -15,6 +15,7 @@ import CoreText
                 .frame(minWidth: 1080, minHeight: 700).tint(accent)
                 .onAppear { NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
         }.defaultSize(width: 1320, height: 850)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) { Button("Open file…") { studio.choose() }.keyboardShortcut("o") }
         }

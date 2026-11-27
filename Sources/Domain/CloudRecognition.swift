@@ -1,7 +1,7 @@
 import Foundation
 
 enum CloudLanguage: String, CaseIterable, Identifiable {
-    case russian = "ru", english = "en", multilingual = "multi"
+    case english = "en", russian = "ru", multilingual = "multi"
     var id: String { rawValue }
     var title: String {
         switch self {
