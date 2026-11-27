@@ -19,10 +19,11 @@ struct ChoicePill<Value: Hashable>: View {
     @Binding var selection: Value
     var footer: String? = nil
     var width: CGFloat = 300
+    var fill = false
     @StateObject private var ui = ViewState()
 
     var body: some View {
-        Button { ui.open.toggle() } label: { PillLabel(symbol: symbol, title: title) }
+        Button { ui.open.toggle() } label: { PillLabel(symbol: symbol, title: title, fill: fill) }
             .buttonStyle(.plain)
             .popover(isPresented: $ui.open, arrowEdge: .bottom) {
                 ChoiceList(heading: heading, choices: choices, selection: $selection, footer: footer) { ui.open = false }
@@ -117,30 +118,33 @@ struct TranscribeControls: View {
         }
     }
 
-    var pills: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) { choosers; Spacer(minLength: 8); transcribeButton }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) { choosers }
-                transcribeButton.frame(maxWidth: .infinity)
+    /// Wide panels keep one row; the narrow sidebar panel stacks a settings row
+    /// above a full-width action so every control lines up on the same edges.
+    @ViewBuilder var pills: some View {
+        if compact {
+            VStack(spacing: 10) {
+                HStack(spacing: 6) { choosers }
+                transcribeButton
             }
+        } else {
+            HStack(spacing: 8) { choosers; Spacer(minLength: 8); transcribeButton }
         }
     }
 
     @ViewBuilder var choosers: some View {
         ChoicePill(symbol: s.mode == .cloud ? "cloud" : "cpu", title: s.mode.title, heading: "Model",
-                   choices: Self.engines, selection: $s.mode, width: 320)
+                   choices: Self.engines, selection: $s.mode, width: 320, fill: compact)
             .help("Speech recognition model")
         if s.mode == .cloud {
             ChoicePill(symbol: "globe", title: s.cloudLanguage.title, heading: "Language",
-                       choices: Self.languages, selection: $s.cloudLanguage, width: 220)
+                       choices: Self.languages, selection: $s.cloudLanguage, width: 220, fill: compact)
                 .help("Spoken language")
         } else if !compact {
             PillLabel(symbol: "globe", title: "Auto-detect", tint: muted).opacity(0.85)
                 .help("Local models detect the spoken language automatically, including mixed languages.")
         }
         Button { showAdvanced = true } label: { Image(systemName: "slider.horizontal.3") }
-            .buttonStyle(IconButtonStyle(size: 32)).help("Advanced settings")
+            .buttonStyle(IconButtonStyle(size: 32, filled: true)).help("Advanced settings")
             .accessibilityLabel("Advanced settings")
     }
 
@@ -148,7 +152,8 @@ struct TranscribeControls: View {
         Button { s.transcribe(quickExport: s.quickExport) } label: {
             Label(s.quickExport ? "Transcribe & save" : (s.document == nil ? "Transcribe" : "Transcribe again"),
                   systemImage: "waveform")
-        }.buttonStyle(QuietButtonStyle(primary: s.document == nil, compact: compact))
+                .frame(maxWidth: compact ? .infinity : nil)
+        }.buttonStyle(QuietButtonStyle(primary: s.document == nil))
             .keyboardShortcut(.return, modifiers: .command)
             .disabled(s.source == nil || (s.mode == .cloud && !s.hasCloudKey))
             .help(s.document == nil ? "Transcribe and identify speakers (⌘↩)" : "Create a new version with the current settings (⌘↩)")
@@ -164,7 +169,7 @@ struct TranscribeControls: View {
                 .buttonStyle(QuietButtonStyle(compact: true))
                 .disabled(ui.keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }.padding(.leading, 14).padding(.trailing, 5).padding(.vertical, 5)
-            .background(ink, in: Capsule()).overlay(Capsule().strokeBorder(rule, lineWidth: 1))
+            .background(ink, in: Capsule())
     }
 
     var progress: some View {

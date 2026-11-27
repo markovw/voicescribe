@@ -340,7 +340,7 @@ struct ContentView: View {
                             .buttonStyle(.plain).foregroundStyle(muted).accessibilityLabel("Clear search")
                     }
                 }.padding(.horizontal, 14).padding(.vertical, 8)
-                    .background(raised, in: Capsule()).overlay(Capsule().strokeBorder(rule, lineWidth: 1))
+                    .background(soft, in: Capsule())
                 ChoicePill(symbol: "person.2", title: s.filter == "All" ? "All speakers" : doc.name(s.filter),
                            heading: "Show", choices: [Choice(value: "All", title: "All speakers")] +
                             s.speakers.map { Choice(value: $0, title: doc.name($0)) },
@@ -374,8 +374,7 @@ struct ContentView: View {
             Label(title, systemImage: symbol).font(uiFont(12, weight: .medium))
                 .padding(.horizontal, 11).padding(.vertical, 6)
                 .foregroundStyle(on ? ink : (tint == textColor ? muted : tint))
-                .background(on ? tint : raised, in: Capsule())
-                .overlay(Capsule().strokeBorder(on ? .clear : rule, lineWidth: 1))
+                .background(on ? tint : soft, in: Capsule())
                 .contentShape(Capsule())
         }.buttonStyle(.plain).accessibilityValue(on ? "On" : "Off")
     }
