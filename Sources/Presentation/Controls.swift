@@ -269,9 +269,10 @@ struct AdvancedSettings: View {
                         }
                         LabeledContent("API key") {
                             if s.hasCloudKey {
-                                HStack {
-                                    Label("Saved in Keychain", systemImage: "checkmark.seal").foregroundStyle(muted)
-                                    Button("Remove", role: .destructive) { s.removeCloudKey() }
+                                HStack(spacing: 12) {
+                                    Label("Saved in Keychain", systemImage: "checkmark.seal.fill")
+                                        .foregroundStyle(muted).lineLimit(1).fixedSize()
+                                    Button("Remove", role: .destructive) { s.removeCloudKey() }.fixedSize()
                                 }
                             } else {
                                 HStack {
@@ -307,6 +308,7 @@ struct AdvancedSettings: View {
                 }
                 Section {
                     TextField("Vocabulary", text: $s.vocabulary, prompt: Text("Names or terms, comma-separated"))
+                        .labelsHidden().multilineTextAlignment(.leading)
                 } header: { Text("Vocabulary") } footer: {
                     Text(s.mode.isLocal ? "Hints for Qwen and MOSS. Parakeet ignores them." : "Sent to Deepgram as keyterms at extra cost.")
                 }

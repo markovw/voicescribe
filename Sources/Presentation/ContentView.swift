@@ -54,7 +54,7 @@ struct ContentView: View {
                 main.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .card(panel)
                     .clipShape(rounded(Radius.card))
-            }.padding(.top, 10).padding(.trailing, 10).padding(.bottom, 10)
+            }.padding(.top, 12).padding(.trailing, 12).padding(.bottom, 12)
         }.background(ink).ignoresSafeArea(.container, edges: .top)
         .foregroundStyle(textColor).font(uiFont(14))
         .sheet(isPresented: $ui.showAdvanced) { AdvancedSettings().environmentObject(s) }
@@ -109,7 +109,7 @@ struct ContentView: View {
                 Button { ui.showAdvanced = true } label: { Image(systemName: "gearshape") }
                     .buttonStyle(IconButtonStyle(size: 28)).help("Advanced settings")
                     .accessibilityLabel("Advanced settings")
-            }.padding(.horizontal, 18).padding(.top, 44).padding(.bottom, 14)
+            }.padding(.leading, 20).padding(.trailing, 14).padding(.top, 44).padding(.bottom, 16)
             Button { s.newDocument() } label: {
                 Label("New transcription", systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading)
             }.buttonStyle(QuietButtonStyle()).disabled(s.busy).padding(.horizontal, 12)
@@ -125,7 +125,7 @@ struct ContentView: View {
             }.padding(.leading, 20).padding(.trailing, 12).padding(.top, 22).padding(.bottom, 4)
             ScrollView {
                 LazyVStack(spacing: 2) { ForEach(s.history) { LibraryRow(doc: $0) } }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 12)
                 if s.history.isEmpty {
                     Text("Transcripts you create appear here.").font(uiFont(12)).foregroundStyle(muted)
                         .padding(.horizontal, 20).padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
@@ -137,7 +137,7 @@ struct ContentView: View {
             }.font(uiFont(11)).foregroundStyle(muted)
                 .padding(.horizontal, 12).padding(.vertical, 7)
                 .background(panel, in: Capsule())
-                .padding(14)
+                .padding(12)
         }
     }
 
@@ -183,8 +183,8 @@ struct ContentView: View {
                             .buttonStyle(QuietButtonStyle(compact: true)).disabled(s.busy)
                     }
                     TranscribeControls(showAdvanced: $ui.showAdvanced)
-                }.card(raised, radius: Radius.card, padding: 16)
-            }.frame(maxWidth: 640).padding(28).frame(maxWidth: .infinity)
+                }.card(raised, radius: Radius.card, padding: 20)
+            }.frame(maxWidth: 640).padding(32).frame(maxWidth: .infinity)
         }
     }
 
@@ -194,7 +194,7 @@ struct ContentView: View {
         VStack(spacing: 0) {
             header
             HStack(alignment: .top, spacing: 0) {
-                mediaColumn.frame(width: 312)
+                mediaColumn.frame(width: 348)
                 transcriptColumn
             }
         }
@@ -223,7 +223,7 @@ struct ContentView: View {
                     .accessibilityLabel("Copy transcript")
                 ExportButton()
             }
-        }.padding(.horizontal, 22).padding(.top, 18).padding(.bottom, 12)
+        }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
     }
 
     var mediaColumn: some View {
@@ -234,7 +234,7 @@ struct ContentView: View {
                     .card(raised, radius: Radius.row + 4, padding: 12)
                 if s.document != nil && !s.quickExport { speakersCard }
                 detailsCard
-            }.padding(.leading, 18).padding(.trailing, 6).padding(.bottom, 18)
+            }.padding(.leading, 24).padding(.trailing, 12).padding(.bottom, 24)
         }
     }
 
@@ -271,7 +271,7 @@ struct ContentView: View {
                     Button("Undo") { s.undoSpeakerRemoval() }.buttonStyle(QuietButtonStyle(compact: true))
                 }.font(uiFont(12)).padding(.top, 6).padding(.leading, 6)
             }
-        }.card(raised, radius: Radius.row + 4, padding: 10)
+        }.card(raised, radius: Radius.row + 4, padding: 12)
     }
 
     @ViewBuilder var detailsCard: some View {
@@ -296,7 +296,7 @@ struct ContentView: View {
             } label: {
                 Text(elapsed ?? "Processing details").font(uiFont(12, weight: .medium))
             }.font(uiFont(11)).foregroundStyle(muted)
-                .card(raised, radius: Radius.row + 4, padding: 12)
+                .card(raised, radius: Radius.row + 4, padding: 14)
         }
     }
 
@@ -315,7 +315,7 @@ struct ContentView: View {
                                     .font(uiFont(14)).foregroundStyle(muted).padding(40)
                             }
                         }.background(ManualTranscriptScroll { playbackInteraction.following = false })
-                            .padding(.horizontal, 14).padding(.bottom, 20)
+                            .padding(.leading, 12).padding(.trailing, 24).padding(.bottom, 24)
                     }
                     .onChange(of: playbackInteraction.request) { _, _ in followPlayback(proxy, force: true) }
                     .onChange(of: s.currentTime) { _, time in
@@ -365,7 +365,7 @@ struct ContentView: View {
                     }.help("Jump to the current segment and follow playback. Scroll manually to stop.")
                 }
             }
-        }.padding(.horizontal, 18).padding(.bottom, 10)
+        }.padding(.leading, 12).padding(.trailing, 24).padding(.bottom, 12)
     }
 
     func toggleChip(_ title: String, symbol: String, on: Bool, tint: Color = textColor,
@@ -421,7 +421,7 @@ private struct LibraryRow: View {
                 Text("\(stamp(doc.duration)) · \(doc.created.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "en_US"))))")
                     .font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
             }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 8)
+                .padding(.horizontal, 8).padding(.vertical, 8)
                 .background(selected ? raised : (ui.hovered ? panel : .clear), in: rounded(Radius.control))
                 .contentShape(rounded(Radius.control))
         }.buttonStyle(.plain).disabled(s.busy).help(doc.title).onHover { ui.hovered = $0 }
