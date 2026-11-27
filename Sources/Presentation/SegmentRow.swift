@@ -10,10 +10,9 @@ struct SegmentRow: View {
     @StateObject private var interaction = RowInteraction()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 14) {
-                Label(stamp(segment.start), systemImage: "play.circle")
-                    .font(uiFont(12)).foregroundStyle(muted).allowsHitTesting(false)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Circle().fill(s.color(segment.speaker)).frame(width: 7, height: 7).allowsHitTesting(false)
                 Menu {
                     ForEach(s.speakers.filter { !Transcript.isUnknown($0) }, id: \.self) { speaker in
                         Button(s.document?.name(speaker) ?? speaker) { s.update(segment.id, speaker: speaker, reviewed: true) }
@@ -23,30 +22,33 @@ struct SegmentRow: View {
                 } label: {
                     Text(s.document?.name(segment.speaker) ?? segment.speaker)
                         .font(uiFont(12, weight: .medium)).foregroundStyle(s.color(segment.speaker)).lineLimit(1)
-                }.menuStyle(.borderlessButton).fixedSize().help("Change speaker")
+                }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Change speaker")
+                Text(stamp(segment.start)).font(uiFont(11)).monospacedDigit().foregroundStyle(muted).allowsHitTesting(false)
                 Spacer()
                 if segment.needsReview {
                     Button { s.update(segment.id, reviewed: true) } label: {
-                        Label("Confirm", systemImage: "checkmark").font(uiFont(12)).foregroundStyle(accent)
+                        Label("Confirm", systemImage: "checkmark").font(uiFont(11, weight: .medium)).foregroundStyle(accent)
+                            .padding(.horizontal, 9).padding(.vertical, 4).background(accent.opacity(0.14), in: Capsule())
                     }.buttonStyle(.plain).help("Uncertain speaker assignment. Click to confirm this segment.")
                 }
             }
             Text(segment.text)
-                .font(uiFont(17)).lineSpacing(6).foregroundStyle(textColor)
+                .font(.system(size: 15)).lineSpacing(5).foregroundStyle(textColor)
                 .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
-        }.padding(.horizontal, 14).padding(.vertical, 21).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 Button { s.seek(segment) } label: {
-                    Rectangle().fill(s.selected == segment.id || interaction.hovered ? soft : ink)
-                        .contentShape(Rectangle())
+                    rounded(Radius.row).fill(s.selected == segment.id ? raised : (interaction.hovered ? raised.opacity(0.6) : .clear))
+                        .contentShape(rounded(Radius.row))
                 }.buttonStyle(.plain)
                     .accessibilityLabel("Play segment at \(stamp(segment.start))")
                     .help("Click to play this segment")
             }
             .onHover { interaction.hovered = $0 }
-            .overlay(alignment: .leading) {
-                if s.selected == segment.id { Rectangle().fill(s.color(segment.speaker)).frame(width: 2).allowsHitTesting(false) }
+            .overlay {
+                if s.selected == segment.id {
+                    rounded(Radius.row).strokeBorder(s.color(segment.speaker).opacity(0.45), lineWidth: 1).allowsHitTesting(false)
+                }
             }
-            .overlay(alignment: .bottom) { Rectangle().fill(rule).frame(height: 1).allowsHitTesting(false) }
     }
 }

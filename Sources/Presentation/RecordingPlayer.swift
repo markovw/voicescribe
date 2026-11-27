@@ -9,11 +9,12 @@ private final class PlayerInteraction: ObservableObject {
 
 struct RecordingPlayer: View {
     @EnvironmentObject var s: Studio
+    var height: CGFloat = 170
     @StateObject private var interaction = PlayerInteraction()
 
     var body: some View {
         VStack(spacing: 0) {
-            NativeVideoPlayer(player: s.player).frame(height: 170).allowsHitTesting(false)
+            NativeVideoPlayer(player: s.player).frame(height: height).background(Color.black).allowsHitTesting(false)
                 .overlay {
                     Button { s.togglePlayback() } label: {
                         ZStack {
@@ -22,8 +23,8 @@ struct RecordingPlayer: View {
                                 Image(systemName: s.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: 22, weight: .medium)).foregroundStyle(textColor)
                                     .frame(width: 52, height: 52)
-                                    .background(ink.opacity(0.85), in: Circle())
-                                    .overlay(Circle().stroke(rule, lineWidth: 1))
+                                    .background(.ultraThinMaterial, in: Circle())
+                                    .environment(\.colorScheme, .dark)
                             }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }.buttonStyle(.plain)
@@ -31,8 +32,7 @@ struct RecordingPlayer: View {
                         .help("Click the video to play or pause")
                         .onHover { interaction.hovering = $0 }
                 }
-            Rectangle().fill(rule).frame(height: 1)
-            VStack(spacing: 8) {
+            VStack(spacing: 6) {
                 Slider(value: Binding(
                     get: { interaction.scrubbing ? interaction.scrubTime : min(s.currentTime, s.playbackDuration) },
                     set: { interaction.scrubTime = $0 }),
@@ -63,8 +63,8 @@ struct RecordingPlayer: View {
                     Slider(value: $s.playbackVolume, in: 0...1).controlSize(.mini).tint(muted)
                         .frame(width: 42).accessibilityLabel("Volume")
                 }
-            }.padding(.horizontal, 10).padding(.vertical, 10).background(soft)
-        }.overlay(Rectangle().stroke(rule, lineWidth: 1))
+            }.padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8).background(raised)
+        }.clipShape(rounded(Radius.card)).overlay(rounded(Radius.card).strokeBorder(rule, lineWidth: 1))
             .onChange(of: s.source) { _, _ in interaction.scrubbing = false; interaction.hovering = false }
     }
 }

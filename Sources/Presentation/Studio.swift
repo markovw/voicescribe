@@ -48,7 +48,7 @@ import UniformTypeIdentifiers
     @Published var vocabulary = "" {
         didSet { persistPreferences() }
     }
-    @Published var cloudLanguage: CloudLanguage = .russian {
+    @Published var cloudLanguage: CloudLanguage = .english {
         didSet { persistPreferences() }
     }
     @Published private(set) var hasCloudKey = false
