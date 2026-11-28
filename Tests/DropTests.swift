@@ -14,5 +14,19 @@ import UniformTypeIdentifiers
         }
         assert(loaded == expected)
         print("PASS: native file-url drop decoding with spaces and Cyrillic filename")
+
+        let pasteboard = NSPasteboard(name: NSPasteboard.Name("VoiceScribeDropTests"))
+        pasteboard.clearContents()
+        let text = URL(fileURLWithPath: "/tmp/notes.txt")
+        pasteboard.writeObjects([text as NSURL, expected as NSURL])
+        assert(FileDrop.pastedMedia(from: pasteboard) == expected)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([text as NSURL])
+        assert(FileDrop.pastedMedia(from: pasteboard) == nil)
+        pasteboard.clearContents()
+        pasteboard.setString("/tmp/video.mp4", forType: .string)
+        assert(FileDrop.pastedMedia(from: pasteboard) == nil)
+        pasteboard.releaseGlobally()
+        print("PASS: pasted media file selection skips non-media files and plain text")
     }
 }
