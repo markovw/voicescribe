@@ -10,5 +10,9 @@ struct TranscriptionPreferences {
     var oneSpeakerPerSource = true
     var vocabulary = ""
     var cloudLanguage = CloudLanguage.english
+    /// Transcribe new files right away and save the result next to the source.
+    var quickExport = false
+    var quickFormat = "md"
+    static let exportFormats: Set<String> = ["md", "txt", "srt", "vtt", "json"]
 }
 

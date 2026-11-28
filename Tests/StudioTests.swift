@@ -58,6 +58,12 @@ private final class MemoryPreferences: PreferencesStoring {
         assert(studio.count == 3 && studio.mode == .fast && studio.accurateModel == .qwenSmall)
         assert(studio.voiceModel == .community && studio.oneSpeakerPerSource && studio.vocabulary == "Swift")
         assert(preferences.saveCount == 0)
+        let quickPreferences = MemoryPreferences()
+        quickPreferences.value.quickExport = true; quickPreferences.value.quickFormat = "srt"
+        let quick = Studio(repository: MemoryRepository(), preferences: quickPreferences, startTicker: false) { ControlledTranscription() }
+        assert(quick.quickExport && quick.quickFormat == "srt" && quickPreferences.saveCount == 0)
+        quick.quickExport = false
+        assert(!quickPreferences.value.quickExport && quickPreferences.value.quickFormat == "srt")
         studio.source = URL(fileURLWithPath: "/tmp/synthetic.wav")
         studio.count = 2
         studio.mode = .fast
