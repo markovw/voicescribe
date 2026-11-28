@@ -346,10 +346,7 @@ struct ContentView: View {
                             .padding(.horizontal, 12).padding(.vertical, 8)
                     }
                     .onChange(of: playbackInteraction.request) { _, _ in followPlayback(proxy, force: true) }
-                    .onChange(of: s.currentTime) { _, time in
-                        if let segment = doc.segments.first(where: { time >= $0.start && time < $0.end }), segment.id != s.selected {
-                            s.selected = segment.id
-                        }
+                    .onChange(of: s.currentTime) { _, _ in
                         followPlayback(proxy)
                     }
                 }
@@ -415,7 +412,7 @@ struct ContentView: View {
 
     private func followPlayback(_ proxy: ScrollViewProxy, force: Bool = false) {
         guard playbackInteraction.following, let doc = s.document else { return }
-        let segment = doc.segments.first(where: { s.currentTime >= $0.start && s.currentTime < $0.end })
+        let segment = s.segment(at: s.currentTime)
             ?? doc.segments.last(where: { $0.start <= s.currentTime }) ?? doc.segments.first
         guard let segment, s.visible.contains(where: { $0.id == segment.id }) else { return }
         guard force || playbackInteraction.lastFollowedSegment != segment.id else { return }
