@@ -52,5 +52,6 @@ final class ViewState: ObservableObject {
     @Published var showClearLibrary = false
     @Published var dropTargeted = false
     @Published var copied = false
+    @Published var detailsOpen = false
     @Published var keyDraft = ""
 }

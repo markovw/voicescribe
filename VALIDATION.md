@@ -1,15 +1,18 @@
 # Validation
 
-## Unreleased · rounded interface
+## Release 2.2.0, build 4
 
-Rounded redesign: sidebar with recent transcripts, drop zone, one compact panel with
-Model, Language and Transcribe; everything else moved to Advanced settings (gear).
-Export saves Markdown in one click; the chevron next to it picks another format.
-Deepgram language defaults to English (stored under a new key, so the old Russian
-default resets once). `zsh test.sh` passed; empty, setup, Deepgram setup and
-transcript screens were rendered with synthetic data and checked visually. Not yet
-checked by hand: popovers, Advanced settings sheet, drag-and-drop highlight, a real
-transcription run and quick export in the new layout.
+Native macOS layout (split view sidebar, unified toolbar with title, copy, export,
+settings and search, system controls and colors in light and dark), transcript
+controls that collapse to icons instead of clipping, a trailing-chevron details card
+that toggles on the whole row, Cmd+V media paste after a finished transcript,
+and the quick-export toggle and format remembered across launches.
+`zsh test.sh` passed, including new regressions for paste responder detection and
+quick-export preferences. `scripts/snapshot-ui.sh` rendered empty, setup, transcript
+and saved states (dark, light, 1000 pt minimum width) from a synthetic isolated
+library; they were checked visually. The user checked the new layout and the
+quick-export toggle by hand. Not rerun: the full checklist in
+`docs/MANUAL_TESTING.md` and a fresh real transcription in this build.
 
 ## Release 2.1.0, build 3
 
