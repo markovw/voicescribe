@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.1
+
+- Clicking a segment highlights that segment right away; the highlight no longer jumps back or lands on the segment above while the video seeks.
+- Overlapping segments from separate audio tracks keep the clicked one highlighted, then follow the most recently started one.
+
 ## 2.2.0
 
 - Native macOS layout: sidebar, unified toolbar with Copy, Export, Settings and search, system controls and colors, light and dark appearance.
