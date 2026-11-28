@@ -293,7 +293,19 @@ struct ContentView: View {
         let elapsed = s.busy ? nil : s.document?.processingTimeLabel
         let warnings = s.document?.coverageWarnings ?? []
         if elapsed != nil || !s.audioInfo.isEmpty || !s.modelInfo.isEmpty {
-            DisclosureGroup {
+            VStack(alignment: .leading, spacing: 0) {
+                // The whole header row toggles; the chevron sits trailing and turns like a native disclosure.
+                Button { withAnimation(.easeInOut(duration: 0.2)) { ui.detailsOpen.toggle() } } label: {
+                    HStack {
+                        Text(elapsed ?? "Processing details").font(uiFont(12, weight: .medium))
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                            .rotationEffect(.degrees(ui.detailsOpen ? 90 : 0))
+                    }.padding(12).contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .accessibilityValue(ui.detailsOpen ? "Expanded" : "Collapsed")
+                    .help(ui.detailsOpen ? "Hide processing details" : "Show processing details")
+                if ui.detailsOpen {
                 VStack(alignment: .leading, spacing: 8) {
                     if !s.modelInfo.isEmpty { Text(s.modelInfo) }
                     if !s.audioInfo.isEmpty { Text(s.audioInfo) }
@@ -307,11 +319,12 @@ struct ContentView: View {
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }.frame(maxHeight: 150)
                     }
-                }.fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.top, 8)
-            } label: {
-                Text(elapsed ?? "Processing details").font(uiFont(12, weight: .medium))
-            }.font(uiFont(11)).foregroundStyle(muted)
-                .card(padding: 12)
+                }.fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12).padding(.bottom, 12)
+                }
+            }.font(uiFont(11)).foregroundStyle(muted).clipped()
+                .card()
         }
     }
 
