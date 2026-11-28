@@ -18,7 +18,9 @@ struct UserDefaultsPreferences: PreferencesStoring {
             voiceModel: defaults.string(forKey: "voiceModel").flatMap(VoiceModel.init(rawValue:)) ?? .automatic,
             oneSpeakerPerSource: defaults.object(forKey: "oneSpeakerPerSource") == nil || defaults.bool(forKey: "oneSpeakerPerSource"),
             vocabulary: defaults.string(forKey: "transcriptionVocabulary") ?? "",
-            cloudLanguage: defaults.string(forKey: Self.cloudLanguageKey).flatMap(CloudLanguage.init(rawValue:)) ?? .english)
+            cloudLanguage: defaults.string(forKey: Self.cloudLanguageKey).flatMap(CloudLanguage.init(rawValue:)) ?? .english,
+            quickExport: defaults.bool(forKey: "quickExport"),
+            quickFormat: defaults.string(forKey: "quickExportFormat").flatMap { TranscriptionPreferences.exportFormats.contains($0) ? $0 : nil } ?? "md")
     }
 
     func save(_ preferences: TranscriptionPreferences) {
@@ -30,5 +32,7 @@ struct UserDefaultsPreferences: PreferencesStoring {
         defaults.set(preferences.oneSpeakerPerSource, forKey: "oneSpeakerPerSource")
         defaults.set(preferences.vocabulary, forKey: "transcriptionVocabulary")
         defaults.set(preferences.cloudLanguage.rawValue, forKey: Self.cloudLanguageKey)
+        defaults.set(preferences.quickExport, forKey: "quickExport")
+        defaults.set(preferences.quickFormat, forKey: "quickExportFormat")
     }
 }
