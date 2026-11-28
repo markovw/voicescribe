@@ -97,6 +97,7 @@ struct ContentView: View {
     @StateObject private var libraryInteraction = LibraryInteraction()
     @StateObject private var playbackInteraction = PlaybackInteraction()
     @StateObject private var audioSettingsInteraction = AudioSettingsInteraction()
+    @StateObject private var pasteMonitor = MediaPasteMonitor()
     @StateObject private var modelMenu = ModelMenuInteraction()
 
     var body: some View {
@@ -154,6 +155,14 @@ struct ContentView: View {
             }
             return true
         }
+        .onAppear {
+            pasteMonitor.start { url in
+                guard !s.busy, !libraryInteraction.showingClearLibrary else { return false }
+                s.load(url)
+                return true
+            }
+        }
+        .onDisappear { pasteMonitor.stop() }
     }
 
     func modelBadge(_ model: RecognitionModel) -> some View {
