@@ -83,6 +83,9 @@ import UniformTypeIdentifiers
     private var transcriptionService: (any TranscriptionServicing)?
     private var task: Task<Void, Never>?
     private var ticker: Timer?
+    /// Seeks still in flight. The player reports the old position until a seek
+    /// lands, so playback sync must not overwrite the requested time meanwhile.
+    private var pendingSeeks = 0
     private var isRestoringPreferences = true
     private let repository: any TranscriptRepository
     private let preferences: any PreferencesStoring
@@ -119,7 +122,10 @@ import UniformTypeIdentifiers
                 guard let self else { return }
                 let rawTime = self.player?.currentTime().seconds ?? 0
                 let time = rawTime.isFinite ? rawTime : 0
-                if abs(self.currentTime - time) > 0.001 { self.currentTime = time }
+                if self.pendingSeeks == 0, abs(self.currentTime - time) > 0.001 {
+                    self.currentTime = time
+                    self.syncSelection(to: time)
+                }
                 let playing = self.player?.timeControlStatus == .playing
                 if self.isPlaying != playing { self.isPlaying = playing }
                 let rawDuration = self.player?.currentItem?.duration.seconds ?? 0
@@ -204,13 +210,34 @@ import UniformTypeIdentifiers
         guard time.isFinite else { return }
         let target = min(max(0, time), playbackDuration)
         currentTime = target
-        player?.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        syncSelection(to: target)
+        exactSeek(to: target)
     }
     func seek(_ segment: Utterance) {
         selected = segment.id
-        player?.seek(to: CMTime(seconds: segment.start, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        currentTime = segment.start
+        exactSeek(to: segment.start)
         player?.play()
         isPlaying = true
+    }
+    private func exactSeek(to time: Double) {
+        guard let player else { return }
+        pendingSeeks += 1
+        player.seek(to: CMTime(seconds: time, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.pendingSeeks -= 1 }
+        }
+    }
+    /// The segment to highlight at `time`. Segments from separate tracks overlap, so
+    /// the current selection wins while it still covers the time; otherwise the
+    /// segment that started most recently does.
+    func segment(at time: Double) -> Utterance? {
+        let segments = document?.segments ?? []
+        if let selected, let current = segments.first(where: { $0.id == selected }),
+           time >= current.start, time < current.end { return current }
+        return segments.filter { time >= $0.start && time < $0.end }.max { $0.start < $1.start }
+    }
+    func syncSelection(to time: Double) {
+        if let segment = segment(at: time), segment.id != selected { selected = segment.id }
     }
     func rename(_ speaker: String, _ name: String) { speakerRemovalUndo = nil; document?.names[speaker] = name; save() }
     func update(_ id: UUID, text: String? = nil, speaker: String? = nil, reviewed: Bool = false) {

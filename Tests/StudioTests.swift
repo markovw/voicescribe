@@ -112,5 +112,26 @@ private final class MemoryPreferences: PreferencesStoring {
         assert(studio.clearLibrary())
         assert(repository.records.isEmpty && studio.document == nil && studio.history.isEmpty)
         print("PASS: request snapshots, editing/undo, failed clear, cancellation, errors and service cleanup")
+
+        // Overlapping segments from separate tracks: a clicked segment stays selected
+        // while it covers the time, otherwise the most recently started one wins.
+        let overlap = Studio(repository: MemoryRepository(), preferences: MemoryPreferences(), startTicker: false) { ControlledTranscription() }
+        let a = Utterance(start: 41, end: 46, text: "A", speaker: "Source 1", needsReview: false)
+        let b = Utterance(start: 44, end: 45, text: "B", speaker: "Source 2", needsReview: false)
+        let c = Utterance(start: 46, end: 50, text: "C", speaker: "Source 1", needsReview: false)
+        overlap.document = Transcript(title: "Overlap", sourcePath: "/tmp/overlap.wav", duration: 50, segments: [a, b, c])
+        overlap.syncSelection(to: 44.2)
+        assert(overlap.selected == b.id)
+        overlap.seek(c)
+        assert(overlap.selected == c.id && overlap.currentTime == 46)
+        overlap.seek(b)
+        overlap.syncSelection(to: 44.5)
+        assert(overlap.selected == b.id)
+        overlap.selected = a.id
+        overlap.syncSelection(to: 44.5)
+        assert(overlap.selected == a.id)
+        overlap.syncSelection(to: 47)
+        assert(overlap.selected == c.id && overlap.segment(at: 60) == nil)
+        print("PASS: segment selection with overlapping tracks and clicked segments")
     }
 }
