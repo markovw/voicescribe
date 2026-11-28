@@ -157,3 +157,11 @@ Checked on the user's file without network (recorded uploads, replayed text):
   repeated) is dropped; stems repeat 3–7% of words and stay.
 - Inspection of the 82-minute file takes about 100 s before upload.
 Unverified: a live Deepgram request with this build.
+
+### Paste copied media (2026-11-28)
+
+Cmd+V with an audio or video file copied in Finder loads it like a drop or Open file.
+Text fields (search, API key) keep normal paste; paste is ignored while transcribing
+or with the Clear library dialog open. `DropTests` covers picking the first media
+file from the pasteboard and ignoring non-media files and plain text.
+Unverified: manual Cmd+V check in the installed app.
