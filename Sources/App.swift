@@ -11,13 +11,22 @@ import CoreText
     @StateObject private var studio = AppDependencies.makeStudio()
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(studio).preferredColorScheme(.dark)
-                .frame(minWidth: 1080, minHeight: 700).tint(accent)
-                .onAppear { NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
+            ContentView().environmentObject(studio)
+                .frame(minWidth: 1000, minHeight: 640)
+                .onAppear {
+                    NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
+                    UISnapshotState.apply(to: studio)
+                }
         }.defaultSize(width: 1320, height: 850)
-        .windowStyle(.hiddenTitleBar)
+        .windowToolbarStyle(.unified)
         .commands {
-            CommandGroup(replacing: .newItem) { Button("Open file…") { studio.choose() }.keyboardShortcut("o") }
+            CommandGroup(replacing: .newItem) {
+                Button("New Transcription") { studio.newDocument() }.keyboardShortcut("n").disabled(studio.busy)
+                Button("Open File…") { studio.choose() }.keyboardShortcut("o").disabled(studio.busy)
+            }
+            CommandGroup(replacing: .importExport) {
+                Button("Export as Markdown…") { studio.export("md") }.keyboardShortcut("e").disabled(studio.document == nil)
+            }
         }
     }
 }

@@ -45,12 +45,16 @@ import Foundation
         defaults.set(100, forKey: "speakerCount")
         assert(preferences.load().accurateModel == .qwen && preferences.load().speakerCount == 10)
         let settings = TranscriptionPreferences(speakerCount: 3, mode: .fast, fastModel: .parakeet,
-            accurateModel: .qwenSmall, voiceModel: .community, oneSpeakerPerSource: true, vocabulary: "AsyncSequence")
+            accurateModel: .qwenSmall, voiceModel: .community, oneSpeakerPerSource: true, vocabulary: "AsyncSequence",
+            quickExport: true, quickFormat: "srt")
         preferences.save(settings)
         let restored = preferences.load()
         assert(restored.speakerCount == 3 && restored.mode == .fast && restored.fastModel == .parakeet)
         assert(restored.accurateModel == .qwenSmall && restored.voiceModel == .community)
         assert(restored.oneSpeakerPerSource && restored.vocabulary == "AsyncSequence")
+        assert(restored.quickExport && restored.quickFormat == "srt")
+        defaults.set("exe", forKey: "quickExportFormat")
+        assert(preferences.load().quickFormat == "md")
         print("PASS: legacy library, atomic persistence, read failures, preference compatibility and isolation")
     }
 }

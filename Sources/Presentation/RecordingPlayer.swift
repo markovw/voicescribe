@@ -21,7 +21,7 @@ struct RecordingPlayer: View {
                             Color.clear
                             if !s.isPlaying || interaction.hovering {
                                 Image(systemName: s.isPlaying ? "pause.fill" : "play.fill")
-                                    .font(.system(size: 22, weight: .medium)).foregroundStyle(textColor)
+                                    .font(.system(size: 22, weight: .medium)).foregroundStyle(.white)
                                     .frame(width: 52, height: 52)
                                     .background(.ultraThinMaterial, in: Circle())
                                     .environment(\.colorScheme, .dark)
@@ -42,7 +42,7 @@ struct RecordingPlayer: View {
                         interaction.scrubbing = editing
                         if !editing { s.seekPlayback(to: interaction.scrubTime) }
                     })
-                    .controlSize(.mini).tint(accent).disabled(s.playbackDuration <= 0)
+                    .controlSize(.mini).disabled(s.playbackDuration <= 0)
                     .accessibilityLabel("Playback position")
                 HStack(spacing: 10) {
                     Button { s.togglePlayback() } label: {
