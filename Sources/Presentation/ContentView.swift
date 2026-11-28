@@ -45,6 +45,7 @@ struct ContentView: View {
     @EnvironmentObject var s: Studio
     @StateObject private var playbackInteraction = PlaybackInteraction()
     @StateObject private var ui = ViewState()
+    @StateObject private var pasteMonitor = MediaPasteMonitor()
 
     var body: some View {
         HStack(spacing: 0) {
@@ -80,6 +81,14 @@ struct ContentView: View {
             }
             return true
         }
+        .onAppear {
+            pasteMonitor.start { url in
+                guard !s.busy, !ui.showClearLibrary, !ui.showAdvanced else { return false }
+                s.load(url)
+                return true
+            }
+        }
+        .onDisappear { pasteMonitor.stop() }
     }
 
     @ViewBuilder var main: some View {
