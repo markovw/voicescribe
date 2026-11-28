@@ -27,18 +27,18 @@ struct SegmentRow: View {
                 Spacer()
                 if segment.needsReview {
                     Button { s.update(segment.id, reviewed: true) } label: {
-                        Label("Confirm", systemImage: "checkmark").font(uiFont(11, weight: .medium)).foregroundStyle(accent)
-                            .padding(.horizontal, 9).padding(.vertical, 4).background(accent.opacity(0.14), in: Capsule())
+                        Label("Confirm", systemImage: "checkmark").font(uiFont(11, weight: .medium)).foregroundStyle(warning)
+                            .padding(.horizontal, 8).padding(.vertical, 3).background(warning.opacity(0.14), in: Capsule())
                     }.buttonStyle(.plain).help("Uncertain speaker assignment. Click to confirm this segment.")
                 }
             }
             Text(segment.text)
-                .font(.system(size: 15)).lineSpacing(5).foregroundStyle(textColor)
+                .font(.system(size: 14)).lineSpacing(4).foregroundStyle(textColor)
                 .frame(maxWidth: .infinity, alignment: .leading).allowsHitTesting(false)
-        }.padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.horizontal, 14).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
             .background {
                 Button { s.seek(segment) } label: {
-                    rounded(Radius.row).fill(s.selected == segment.id ? raised : (interaction.hovered ? raised.opacity(0.6) : .clear))
+                    rounded(Radius.row).fill(s.selected == segment.id ? soft : (interaction.hovered ? raised : .clear))
                         .contentShape(rounded(Radius.row))
                 }.buttonStyle(.plain)
                     .accessibilityLabel("Play segment at \(stamp(segment.start))")
