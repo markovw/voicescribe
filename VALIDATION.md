@@ -1,5 +1,13 @@
 # Validation
 
+## Release 2.2.1, build 5
+
+Fixes the segment highlight after clicking a segment: playback sync ignores the
+player's stale position until the seek lands, and overlapping segments from
+separate tracks keep the clicked one, then the most recently started one.
+`zsh test.sh` passed with a new overlap/seek regression. The user checked the
+installed build on a real multi-track transcript and confirmed the fix.
+
 ## Release 2.2.0, build 4
 
 Native macOS layout (split view sidebar, unified toolbar with title, copy, export,
