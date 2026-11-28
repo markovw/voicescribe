@@ -63,8 +63,12 @@ import UniformTypeIdentifiers
             }
         }
     }
-    @Published var quickExport = false
-    @Published var quickFormat = "md"
+    @Published var quickExport = false {
+        didSet { persistPreferences() }
+    }
+    @Published var quickFormat = "md" {
+        didSet { persistPreferences() }
+    }
     @Published var savedExportURL: URL?
     @Published var audioInfo = ""
     @Published var audioLayout = "automatic"
@@ -103,6 +107,8 @@ import UniformTypeIdentifiers
         oneSpeakerPerSource = settings.oneSpeakerPerSource
         count = settings.speakerCount
         cloudLanguage = settings.cloudLanguage
+        quickExport = settings.quickExport
+        quickFormat = settings.quickFormat
         hasCloudKey = credentials?.hasSecret ?? false
         isRestoringPreferences = false
         do { history = try repository.load() }
@@ -252,7 +258,8 @@ import UniformTypeIdentifiers
         guard !isRestoringPreferences else { return }
         preferences.save(TranscriptionPreferences(speakerCount: count, mode: mode,
             fastModel: fastModel, accurateModel: accurateModel, voiceModel: voiceModel,
-            oneSpeakerPerSource: oneSpeakerPerSource, vocabulary: vocabulary, cloudLanguage: cloudLanguage))
+            oneSpeakerPerSource: oneSpeakerPerSource, vocabulary: vocabulary, cloudLanguage: cloudLanguage,
+            quickExport: quickExport, quickFormat: quickFormat))
     }
 
     /// Returns false and sets `error` when the key could not be stored.
