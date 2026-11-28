@@ -1,5 +1,16 @@
 # Validation
 
+## Unreleased · rounded interface
+
+Rounded redesign: sidebar with recent transcripts, drop zone, one compact panel with
+Model, Language and Transcribe; everything else moved to Advanced settings (gear).
+Export saves Markdown in one click; the chevron next to it picks another format.
+Deepgram language defaults to English (stored under a new key, so the old Russian
+default resets once). `zsh test.sh` passed; empty, setup, Deepgram setup and
+transcript screens were rendered with synthetic data and checked visually. Not yet
+checked by hand: popovers, Advanced settings sheet, drag-and-drop highlight, a real
+transcription run and quick export in the new layout.
+
 ## Release 2.1.0, build 3
 
 Drops repeated audio sources in multi-track recordings (Deepgram and local), turns

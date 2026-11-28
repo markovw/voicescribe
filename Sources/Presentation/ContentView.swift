@@ -1,61 +1,10 @@
 import SwiftUI
 import AppKit
 
-private final class LibraryInteraction: ObservableObject {
-    @Published var showingClearLibrary = false
-    @Published var clearLibraryFailed = false
-}
-
 private final class PlaybackInteraction: ObservableObject {
     @Published var following = false
     @Published var request = UUID()
     var lastFollowedSegment: UUID?
-}
-
-private final class AudioSettingsInteraction: ObservableObject {
-    @Published var expanded = false
-}
-
-private final class ExpansionInteraction: ObservableObject {
-    @Published var expanded = false
-}
-
-private final class ModelMenuInteraction: ObservableObject {
-    @Published var models = false
-    @Published var voices = false
-    @Published var cloud = false
-    @Published var cloudKeyDraft = ""
-}
-
-private struct ExpandableSection<Content: View>: View {
-    let title: String
-    let content: Content
-    @StateObject private var interaction = ExpansionInteraction()
-
-    init(_ title: String, @ViewBuilder content: () -> Content) {
-        self.title = title
-        self.content = content()
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Button {
-                withAnimation(.easeInOut(duration: 0.15)) { interaction.expanded.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right")
-                        .rotationEffect(.degrees(interaction.expanded ? 90 : 0))
-                        .font(.system(size: 10, weight: .medium)).frame(width: 10)
-                    Text(title).font(uiFont(12, weight: .medium))
-                    Spacer(minLength: 0)
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 4).contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundStyle(muted)
-                .accessibilityLabel(title)
-                .accessibilityValue(interaction.expanded ? "Expanded" : "Collapsed")
-            if interaction.expanded { content }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
 }
 
 /// Observe user input rather than scroll offsets, which also change during scrollTo.
@@ -94,57 +43,34 @@ private struct ManualTranscriptScroll: NSViewRepresentable {
 
 struct ContentView: View {
     @EnvironmentObject var s: Studio
-    @StateObject private var libraryInteraction = LibraryInteraction()
     @StateObject private var playbackInteraction = PlaybackInteraction()
-    @StateObject private var audioSettingsInteraction = AudioSettingsInteraction()
+    @StateObject private var ui = ViewState()
     @StateObject private var pasteMonitor = MediaPasteMonitor()
-    @StateObject private var modelMenu = ModelMenuInteraction()
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar.frame(width: 230)
-            Rectangle().fill(rule).frame(width: 1)
-            VStack(spacing: 0) {
-                header
-                Rectangle().fill(rule).frame(height: 1)
-                if let error = s.error {
-                    HStack(alignment: .top, spacing: 12) {
-                        Text(error).textSelection(.enabled)
-                        Spacer()
-                        Button { s.error = nil } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.plain).help("Dismiss message")
-                    }.font(uiFont(13)).foregroundStyle(accent).padding(20)
-                    Rectangle().fill(rule).frame(height: 1)
-                }
-                if s.source == nil { welcome }
-                else {
-                    HStack(spacing: 0) {
-                        mediaColumn.frame(width: 300)
-                        Rectangle().fill(rule).frame(width: 1)
-                        transcriptColumn
-                    }
-                }
-            }
-        }.background(ink).foregroundStyle(textColor).font(uiFont(14))
-        .allowsHitTesting(!libraryInteraction.showingClearLibrary)
-        .accessibilityHidden(libraryInteraction.showingClearLibrary)
-        .overlay {
-            if libraryInteraction.showingClearLibrary {
-                ZStack {
-                    Color.black.opacity(0.45).ignoresSafeArea()
-                        .contentShape(Rectangle()).onTapGesture { }
-                    clearLibraryConfirmation
-                        .shadow(color: .black.opacity(0.35), radius: 24, y: 12)
-                }.transition(.opacity)
-            }
+            sidebar.frame(width: 248)
+            VStack(spacing: 10) {
+                if let error = s.error { errorBanner(error) }
+                main.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .card(panel)
+                    .clipShape(rounded(Radius.card))
+            }.padding(.top, 12).padding(.trailing, 12).padding(.bottom, 12)
+        }.background(ink).ignoresSafeArea(.container, edges: .top)
+        .foregroundStyle(textColor).font(uiFont(14))
+        .sheet(isPresented: $ui.showAdvanced) { AdvancedSettings().environmentObject(s) }
+        .alert("Clear library?", isPresented: $ui.showClearLibrary) {
+            Button("Cancel", role: .cancel) { }
+            Button("Clear library", role: .destructive) { s.clearLibrary() }
+        } message: {
+            Text("All \(s.history.count) saved \(s.history.count == 1 ? "transcript" : "transcripts") will be removed, including speaker names and edits. Original recordings and exported files stay on your Mac.")
         }
-        .animation(.easeInOut(duration: 0.18), value: libraryInteraction.showingClearLibrary)
         .onChange(of: s.document?.id) { _, _ in
             playbackInteraction.following = false
             playbackInteraction.lastFollowedSegment = nil
         }
-        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-            guard !s.busy, !libraryInteraction.showingClearLibrary, let provider = providers.first else { return false }
+        .onDrop(of: [.fileURL], isTargeted: $ui.dropTargeted) { providers in
+            guard !s.busy, let provider = providers.first else { return false }
             FileDrop.read(provider) { result in
                 Task { @MainActor in
                     switch result {
@@ -157,7 +83,7 @@ struct ContentView: View {
         }
         .onAppear {
             pasteMonitor.start { url in
-                guard !s.busy, !libraryInteraction.showingClearLibrary else { return false }
+                guard !s.busy, !ui.showClearLibrary, !ui.showAdvanced else { return false }
                 s.load(url)
                 return true
             }
@@ -165,320 +91,133 @@ struct ContentView: View {
         .onDisappear { pasteMonitor.stop() }
     }
 
-    func modelBadge(_ model: RecognitionModel) -> some View {
-        let label: String
-        let color: Color
-        switch model {
-        case .automatic:
-            label = s.mode == .fast ? "Adaptive" : "Qwen 1.7B"
-            color = Color(red: 0.53, green: 0.72, blue: 0.95)
-        case .parakeet:
-            label = "Fast"
-            color = Color(red: 0.65, green: 0.83, blue: 0.61)
-        case .qwenSmall:
-            label = "Compact"
-            color = Color(red: 0.49, green: 0.80, blue: 0.77)
-        case .qwen:
-            label = "Mixed languages"
-            color = Color(red: 0.77, green: 0.67, blue: 0.94)
-        case .moss:
-            label = "Experimental"
-            color = Color(red: 0.94, green: 0.75, blue: 0.47)
-        }
-        return Text(label).font(uiFont(9, weight: .medium))
-            .foregroundStyle(color).padding(.horizontal, 7).padding(.vertical, 4)
-            .background(color.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 4))
-            .fixedSize()
+    @ViewBuilder var main: some View {
+        if s.source == nil { dropZone }
+        else if s.document == nil { setup }
+        else { documentView }
     }
 
-    var modelChoices: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Speech model").font(uiFont(14, weight: .medium))
-            Text(s.mode == .fast ? "Fast · Auto selects from audio analysis." : "Accurate · Auto uses Qwen3 1.7B.")
-                .font(uiFont(11)).foregroundStyle(muted)
-            ForEach(RecognitionModel.allCases) { model in
-                Button {
-                    s.recognitionModel = model
-                    modelMenu.models = false
-                } label: {
-                    HStack(alignment: .top, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 8) {
-                                Text(model.shortTitle).font(uiFont(12, weight: .medium))
-                                modelBadge(model)
-                            }
-                            Text(model.menuSummary).font(uiFont(11)).foregroundStyle(muted)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        Spacer(minLength: 0)
-                        Image(systemName: "checkmark").font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(accent).opacity(s.recognitionModel == model ? 1 : 0)
-                    }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-                        .background(s.recognitionModel == model ? soft : .clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityAddTraits(s.recognitionModel == model ? .isSelected : [])
-            }
-            Text("Runs locally · First use downloads weights")
-                .font(uiFont(10)).foregroundStyle(muted)
-        }.padding(18).frame(width: 350).background(ink).foregroundStyle(textColor)
+    func errorBanner(_ error: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.circle.fill").foregroundStyle(accent)
+            Text(error).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button { s.error = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(IconButtonStyle(size: 24)).help("Dismiss message")
+        }.font(uiFont(12)).padding(.leading, 16).padding(.trailing, 8).padding(.vertical, 10)
+            .card(accent.opacity(0.10), radius: Radius.row)
     }
 
-    var cloudSettings: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Deepgram").font(uiFont(14, weight: .medium))
-            HStack(spacing: 6) {
-                Image(systemName: s.hasCloudKey ? "checkmark.seal" : "key").font(.system(size: 11))
-                Text(s.hasCloudKey ? "API key saved in Keychain" : "No API key")
-                    .font(uiFont(11))
-            }.foregroundStyle(s.hasCloudKey ? accent : muted)
-            SecureField(s.hasCloudKey ? "Replace API key" : "Paste API key", text: $modelMenu.cloudKeyDraft)
-                .font(uiFont(12)).textFieldStyle(.roundedBorder)
-                .onSubmit { if s.saveCloudKey(modelMenu.cloudKeyDraft) { modelMenu.cloudKeyDraft = "" } }
-            HStack {
-                Button("Save key") {
-                    if s.saveCloudKey(modelMenu.cloudKeyDraft) { modelMenu.cloudKeyDraft = "" }
-                }.disabled(modelMenu.cloudKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Spacer()
-                if s.hasCloudKey {
-                    Button("Remove key", role: .destructive) { s.removeCloudKey() }
-                }
-            }.font(uiFont(12))
-            Picker("Language", selection: $s.cloudLanguage) {
-                ForEach(CloudLanguage.allCases) { Text($0.title).tag($0) }
-            }.font(uiFont(12))
-            Text("Nova-3 with speaker labels. Only extracted audio is uploaded. Usage is billed to your Deepgram account; vocabulary terms are sent as keyterms at extra cost.")
-                .font(uiFont(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-        }.padding(20).frame(width: 330).background(ink).foregroundStyle(textColor)
-    }
-
-    var modeSelector: some View {
-        HStack(spacing: 3) {
-            ForEach(TranscriptionMode.allCases) { mode in
-                Button { s.mode = mode } label: {
-                    Text(mode.title).font(uiFont(12, weight: .medium))
-                        .fixedSize()
-                        .frame(maxWidth: .infinity).padding(.vertical, 8).padding(.horizontal, 3)
-                        .foregroundStyle(s.mode == mode ? ink : textColor)
-                        .background(s.mode == mode ? accent : .clear)
-                        .clipShape(RoundedRectangle(cornerRadius: 5))
-                        .contentShape(Rectangle())
-                }.buttonStyle(.plain)
-                    .accessibilityAddTraits(s.mode == mode ? .isSelected : [])
-            }
-        }.padding(2).background(soft).clipShape(RoundedRectangle(cornerRadius: 8))
-            .disabled(s.busy).accessibilityElement(children: .contain)
-            .accessibilityLabel("Transcription mode")
-    }
-
-    /// One row opens the settings popover for the active mode.
-    func settingsRow(_ title: String, symbol: String, tint: Color? = nil, isPresented: Binding<Bool>,
-                     label: String) -> some View {
-        Button { isPresented.wrappedValue.toggle() } label: {
-            HStack {
-                Text(title).font(uiFont(12, weight: .medium)).lineLimit(1)
-                Spacer(minLength: 8)
-                Image(systemName: symbol).font(.system(size: 10, weight: .medium)).foregroundStyle(tint ?? textColor)
-            }.padding(10).frame(maxWidth: .infinity)
-                .background(soft).clipShape(RoundedRectangle(cornerRadius: 6))
-                .contentShape(Rectangle())
-        }.buttonStyle(.plain).disabled(s.busy).accessibilityLabel(label)
-    }
-
-    var modelRow: some View {
-        Group {
-            if s.mode == .cloud {
-                settingsRow("Nova-3 · \(s.cloudLanguage.title)",
-                            symbol: s.hasCloudKey ? "chevron.down" : "exclamationmark.circle",
-                            tint: s.hasCloudKey ? nil : accent, isPresented: $modelMenu.cloud,
-                            label: s.hasCloudKey ? "Deepgram settings" : "Deepgram settings, API key missing")
-                    .popover(isPresented: $modelMenu.cloud, arrowEdge: .trailing) { cloudSettings }
-            } else {
-                settingsRow(s.recognitionModel.shortTitle, symbol: "chevron.down", isPresented: $modelMenu.models,
-                            label: "Speech model, \(s.recognitionModel.shortTitle)")
-                    .popover(isPresented: $modelMenu.models, arrowEdge: .trailing) { modelChoices }
-            }
-        }
-    }
-
-    var voicesRow: some View {
-        Button { modelMenu.voices.toggle() } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "slider.horizontal.3").font(.system(size: 11))
-                Text(s.mode == .cloud ? "Speakers and vocabulary" : "Voices and vocabulary")
-                    .font(uiFont(12, weight: .medium))
-                Spacer(minLength: 0)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 4).contentShape(Rectangle())
-        }.buttonStyle(.plain).foregroundStyle(muted).disabled(s.busy)
-            .popover(isPresented: $modelMenu.voices, arrowEdge: .trailing) { voicesSettings }
-    }
-
-    var voicesSettings: some View {
-        let local = s.mode.isLocal
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(local ? "Voices and vocabulary" : "Speakers and vocabulary").font(uiFont(14, weight: .medium))
-            Toggle("One speaker per audio track", isOn: $s.oneSpeakerPerSource)
-                .font(uiFont(12)).disabled(s.busy)
-            if s.oneSpeakerPerSource {
-                Text("Each original audio track keeps one speaker. Use only when each track contains one person's voice. Files with one audio track still detect voices.")
-                    .font(uiFont(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-            }
-            if local {
-                Picker("Voice detection", selection: $s.voiceModel) {
-                    ForEach(VoiceModel.allCases) { model in Text(model.title).tag(model) }
-                }.font(uiFont(12)).disabled(s.busy)
-                Text(s.voiceModel.detail).font(uiFont(11)).foregroundStyle(muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Text("Total speakers").font(uiFont(12)).foregroundStyle(muted)
-                    Spacer()
-                    Picker("Number of speakers", selection: $s.count) {
-                        Text("Auto").tag(0)
-                        ForEach(1...10, id: \.self) { Text("\($0)").tag($0) }
-                    }.labelsHidden().frame(width: 76).disabled(s.busy)
-                        .help("Used for mixed audio with Community. Separate audio keeps sources independent. For one person on each track, enable One speaker per audio track.")
-                }
-                if s.count > 0 {
-                    Text("Known count applies to mixed audio; separate sources detect voices independently")
-                        .font(uiFont(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            TextField("Names or terms, comma-separated", text: $s.vocabulary)
-                .font(uiFont(12)).textFieldStyle(.roundedBorder).disabled(s.busy)
-                .help(local ? "Vocabulary hints for Qwen and MOSS. Parakeet does not use vocabulary hints. Audio is processed locally."
-                            : "Sent to Deepgram as keyterms at extra cost.")
-            Text(local ? "All inference runs on this Mac. First use downloads model weights."
-                       : "Deepgram detects speakers itself, so voice model and speaker count are not used.")
-                .font(uiFont(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-        }.padding(20).frame(width: 330).background(ink).foregroundStyle(textColor)
-    }
-
-    var quickExportSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle("Quick export", isOn: $s.quickExport).toggleStyle(.checkbox).font(uiFont(13))
-                .disabled(s.busy)
-                .help("Automatically transcribe new files in the selected mode and save next to the source. No review or save dialog required.")
-            if s.quickExport {
-                Picker("Format", selection: $s.quickFormat) {
-                    Text("Markdown (.md)").tag("md")
-                    Text("Plain text (.txt)").tag("txt")
-                    Text("Subtitles (.srt)").tag("srt")
-                    Text("WebVTT (.vtt)").tag("vtt")
-                    Text("Project (.json)").tag("json")
-                }.font(uiFont(12)).disabled(s.busy)
-            }
-        }
-    }
-
-    var libraryHeader: some View {
-        HStack {
-            Text("Library").font(uiFont(12)).foregroundStyle(muted)
-            Spacer()
-            Button {
-                NSApp.keyWindow?.makeFirstResponder(nil)
-                libraryInteraction.clearLibraryFailed = false
-                libraryInteraction.showingClearLibrary = true
-            } label: {
-                Text("Clear").font(uiFont(12)).padding(.horizontal, 9).padding(.vertical, 5)
-                    .foregroundStyle(s.history.isEmpty || s.busy ? rule : muted)
-                    .background(soft).overlay(Rectangle().stroke(rule, lineWidth: 1))
-            }.buttonStyle(.plain).disabled(s.history.isEmpty || s.busy)
-                .help("Clear all saved transcripts from the library")
-                .accessibilityLabel("Clear library")
-        }
-    }
-
-    func libraryRow(_ doc: Transcript) -> some View {
-        let selected = s.document?.id == doc.id
-        return Button { s.open(doc) } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(doc.title).font(uiFont(13)).lineLimit(2)
-                    .multilineTextAlignment(.leading).foregroundStyle(textColor)
-                Text("\(stamp(doc.duration)) · \(doc.speakerCount) speakers")
-                    .font(uiFont(12)).foregroundStyle(selected ? accent : muted)
-                Text(doc.created.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "en_US"))))
-                    .font(uiFont(12)).foregroundStyle(muted)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 22).padding(.vertical, 12)
-                .background(selected ? soft : .clear)
-                .contentShape(Rectangle())
-                .overlay(alignment: .leading) {
-                    if selected { Rectangle().fill(accent).frame(width: 2).allowsHitTesting(false) }
-                }
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(rule).frame(height: 1).padding(.horizontal, 22).allowsHitTesting(false)
-                }
-        }.buttonStyle(.plain).disabled(s.busy).help(doc.title)
-    }
+    // MARK: Sidebar
 
     var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("voicescribe").font(uiFont(20, weight: .medium))
-                .padding(.top, 30).padding(.bottom, 22).padding(.horizontal, 22)
-            VStack(alignment: .leading, spacing: 10) {
-                modeSelector
-                modelRow
-                voicesRow
-            }.padding(.horizontal, 22).padding(.bottom, 18)
-            Button { s.choose() } label: {
-                Label("Open file", systemImage: "plus").frame(maxWidth: .infinity)
-            }.buttonStyle(QuietButtonStyle()).disabled(s.busy).padding(.horizontal, 22)
-            quickExportSection.padding(.horizontal, 22).padding(.top, 14)
-            libraryHeader.padding(.horizontal, 22).padding(.top, 24).padding(.bottom, 8)
+            HStack {
+                Text("VoiceScribe").font(uiFont(15, weight: .semibold))
+                Spacer()
+                Button { ui.showAdvanced = true } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(IconButtonStyle(size: 28)).help("Advanced settings")
+                    .accessibilityLabel("Advanced settings")
+            }.padding(.leading, 20).padding(.trailing, 14).padding(.top, 44).padding(.bottom, 16)
+            Button { s.newDocument() } label: {
+                Label("New transcription", systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(QuietButtonStyle()).disabled(s.busy).padding(.horizontal, 12)
+                .keyboardShortcut("n")
+            HStack {
+                Text("Recent").font(uiFont(11, weight: .semibold)).foregroundStyle(muted)
+                Spacer()
+                if !s.history.isEmpty {
+                    Button { ui.showClearLibrary = true } label: { Image(systemName: "trash") }
+                        .buttonStyle(IconButtonStyle(size: 24)).disabled(s.busy)
+                        .help("Clear library").accessibilityLabel("Clear library")
+                }
+            }.padding(.leading, 20).padding(.trailing, 12).padding(.top, 22).padding(.bottom, 4)
             ScrollView {
-                LazyVStack(spacing: 0) { ForEach(s.history) { libraryRow($0) } }
+                LazyVStack(spacing: 2) { ForEach(s.history) { LibraryRow(doc: $0) } }
+                    .padding(.horizontal, 12)
+                if s.history.isEmpty {
+                    Text("Transcripts you create appear here.").font(uiFont(12)).foregroundStyle(muted)
+                        .padding(.horizontal, 20).padding(.top, 6).frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             HStack(spacing: 7) {
-                Circle().fill(palette[1]).frame(width: 5, height: 5)
-                Text(s.mode == .cloud ? "Audio sent to Deepgram" : "Processed on this Mac")
-                    .font(uiFont(12)).foregroundStyle(muted)
-            }.padding(22)
+                Image(systemName: s.mode == .cloud ? "cloud" : "lock").font(.system(size: 10))
+                Text(s.mode == .cloud ? "Audio is sent to Deepgram" : "Processed on this Mac")
+            }.font(uiFont(11)).foregroundStyle(muted)
+                .padding(.horizontal, 12).padding(.vertical, 7)
+                .background(panel, in: Capsule())
+                .padding(12)
         }
     }
 
-    var clearLibraryConfirmation: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Image(systemName: "trash").font(.system(size: 22, weight: .light)).foregroundStyle(accent)
-            Text("Clear library?").font(uiFont(22, weight: .medium)).foregroundStyle(textColor)
-            Text("This will permanently remove all \(s.history.count) saved \(s.history.count == 1 ? "transcript" : "transcripts"), including speaker names and review changes.")
-                .font(uiFont(14)).foregroundStyle(textColor).fixedSize(horizontal: false, vertical: true)
-            Text("Your original recordings and exported files will stay on your Mac. This cannot be undone.")
-                .font(uiFont(13)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
-            if libraryInteraction.clearLibraryFailed {
-                Text(s.error ?? "Could not clear the library. Please try again.")
-                    .font(uiFont(13)).foregroundStyle(accent).fixedSize(horizontal: false, vertical: true)
+    // MARK: Empty state
+
+    var dropZone: some View {
+        VStack(spacing: 18) {
+            ZStack {
+                Circle().fill(ui.dropTargeted ? accent.opacity(0.18) : raised).frame(width: 76, height: 76)
+                Image(systemName: "waveform").font(.system(size: 28, weight: .medium))
+                    .foregroundStyle(ui.dropTargeted ? accent : textColor)
             }
-            Rectangle().fill(rule).frame(height: 1).padding(.top, 6)
-            HStack(spacing: 12) {
-                Spacer()
-                Button("Cancel") { libraryInteraction.showingClearLibrary = false }
-                    .buttonStyle(QuietButtonStyle()).keyboardShortcut(.cancelAction)
-                Button {
-                    if s.clearLibrary() { libraryInteraction.showingClearLibrary = false }
-                    else { libraryInteraction.clearLibraryFailed = true }
-                } label: {
-                    Text("Clear library").font(uiFont(14)).foregroundStyle(ink)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
-                        .background(accent).overlay(Rectangle().stroke(accent, lineWidth: 1))
-                }.buttonStyle(.plain).disabled(s.busy || s.history.isEmpty)
+            VStack(spacing: 6) {
+                Text("Drop a video or audio file").font(uiFont(22, weight: .semibold))
+                Text(s.quickExport ? "It will be transcribed and saved next to the file." : "MP4, MOV, M4A, MP3 or WAV")
+                    .font(uiFont(13)).foregroundStyle(muted)
             }
-        }.padding(30).frame(width: 420).background(ink)
-            .overlay(Rectangle().stroke(rule, lineWidth: 1))
+            Button { s.choose() } label: { Label("Choose file", systemImage: "folder") }
+                .buttonStyle(QuietButtonStyle(primary: true))
+        }.frame(maxWidth: 520).frame(height: 340).frame(maxWidth: .infinity)
+            .background {
+                rounded(28).strokeBorder(ui.dropTargeted ? accent : rule, style: StrokeStyle(lineWidth: 1.5, dash: [7, 6]))
+                    .background(ui.dropTargeted ? accent.opacity(0.04) : .clear, in: rounded(28))
+                    .frame(maxWidth: 560)
+            }
+            .padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .animation(.easeOut(duration: 0.15), value: ui.dropTargeted)
+    }
+
+    // MARK: Setup
+
+    var setup: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                RecordingPlayer(height: 300)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "doc").foregroundStyle(muted)
+                        Text(s.source?.lastPathComponent ?? "").font(uiFont(14, weight: .medium)).lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Button { s.choose() } label: { Text("Replace") }
+                            .buttonStyle(QuietButtonStyle(compact: true)).disabled(s.busy)
+                    }
+                    TranscribeControls(showAdvanced: $ui.showAdvanced)
+                }.card(raised, radius: Radius.card, padding: 20)
+            }.frame(maxWidth: 640).padding(32).frame(maxWidth: .infinity)
+        }
+    }
+
+    // MARK: Document
+
+    var documentView: some View {
+        VStack(spacing: 0) {
+            header
+            HStack(alignment: .top, spacing: 0) {
+                mediaColumn.frame(width: 348)
+                transcriptColumn
+            }
+        }
     }
 
     var header: some View {
-        HStack(spacing: 20) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(s.document?.title ?? s.source?.lastPathComponent ?? "Transcription")
-                    .font(uiFont(20, weight: .medium)).lineLimit(1)
-                    .help(s.document?.title ?? s.source?.lastPathComponent ?? "Transcription")
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(s.document?.title ?? s.source?.lastPathComponent ?? "Transcript")
+                    .font(uiFont(17, weight: .semibold)).lineLimit(1)
+                    .help(s.document?.title ?? "")
                 if let doc = s.document {
-                    Text("\(stamp(doc.duration)) · \(doc.segments.count) segments · \(doc.speakerCount) speakers")
+                    Text("\(stamp(doc.duration)) · \(doc.speakerCount) \(doc.speakerCount == 1 ? "speaker" : "speakers") · \(doc.segments.count) segments")
                         .font(uiFont(12)).foregroundStyle(muted)
-                } else {
-                    Text("Video and audio").font(uiFont(12)).foregroundStyle(muted)
                 }
             }
             Spacer(minLength: 12)
@@ -486,244 +225,184 @@ struct ContentView: View {
                 Button {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString((try? doc.exported("txt")) ?? "", forType: .string)
-                } label: { Image(systemName: "doc.on.doc") }
-                    .buttonStyle(QuietButtonStyle()).help("Copy transcript")
-                Menu {
-                    Button("Plain text (.txt)") { s.export("txt") }
-                    Button("Markdown (.md)") { s.export("md") }
-                    Button("Subtitles (.srt)") { s.export("srt") }
-                    Button("WebVTT (.vtt)") { s.export("vtt") }
-                    Button("Project (.json)") { s.export("json") }
-                } label: { Text("Export") }
-                    .font(uiFont(13)).menuStyle(.borderlessButton).fixedSize()
-                    .padding(.horizontal, 13).padding(.vertical, 10)
-                    .background(soft).overlay(Rectangle().stroke(rule, lineWidth: 1))
+                    ui.copied = true
+                    Task { try? await Task.sleep(for: .seconds(1.4)); ui.copied = false }
+                } label: { Image(systemName: ui.copied ? "checkmark" : "doc.on.doc") }
+                    .buttonStyle(IconButtonStyle(size: 34)).help("Copy transcript")
+                    .accessibilityLabel("Copy transcript")
+                ExportButton()
             }
-        }.padding(.horizontal, 28).padding(.vertical, 24)
-    }
-
-    var welcome: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            Text("Open a recording").font(uiFont(24, weight: .medium))
-            Text(s.quickExport ? "Drop a file to transcribe and export automatically." : "Drop a video or audio file here.")
-                .font(uiFont(14)).foregroundStyle(muted)
-            Button { s.choose() } label: {
-                HStack { Text("Choose file"); Spacer(); Image(systemName: "arrow.up.right") }
-                    .frame(width: 340)
-            }.buttonStyle(QuietButtonStyle(primary: true)).padding(.top, 12)
-            Text("MP4 · MOV · M4A · MP3 · WAV").font(uiFont(12)).foregroundStyle(muted)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(.horizontal, 24).padding(.top, 20).padding(.bottom, 16)
     }
 
     var mediaColumn: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                RecordingPlayer()
-                if !s.audioInfo.isEmpty || !s.modelInfo.isEmpty || (!s.busy && s.document?.processingTimeLabel != nil) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if !s.busy, let elapsed = s.document?.processingTimeLabel {
-                            Text(elapsed)
-                        }
-                        ExpandableSection("Processing details") {
-                            VStack(alignment: .leading, spacing: 10) {
-                                if !s.audioInfo.isEmpty {
-                                    Text(s.audioInfo).fixedSize(horizontal: false, vertical: true)
-                                }
-                                if !s.modelInfo.isEmpty {
-                                    Text(s.modelInfo).fixedSize(horizontal: false, vertical: true)
-                                }
-                                if let warnings = s.document?.coverageWarnings, !warnings.isEmpty {
-                                    Text("Transcript warnings · \(warnings.count) spans")
-                                        .foregroundStyle(accent)
-                                    ScrollView {
-                                        LazyVStack(alignment: .leading, spacing: 8) {
-                                            ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
-                                                Text(warning).fixedSize(horizontal: false, vertical: true)
-                                            }
-                                        }.frame(maxWidth: .infinity, alignment: .leading)
-                                    }.frame(maxHeight: 150)
-                                }
-                            }.textSelection(.enabled)
-                        }
-                    }.font(uiFont(12)).foregroundStyle(muted)
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    Button { audioSettingsInteraction.expanded.toggle() } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: audioSettingsInteraction.expanded ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 10, weight: .medium)).frame(width: 10)
-                            Text("Audio settings")
-                            Spacer(minLength: 0)
-                        }.contentShape(Rectangle())
-                    }.buttonStyle(.plain).font(uiFont(12)).foregroundStyle(muted)
-                        .accessibilityValue(audioSettingsInteraction.expanded ? "Expanded" : "Collapsed")
-                    if audioSettingsInteraction.expanded {
-                        Menu {
-                            Button("Auto") { s.audioLayout = "automatic" }
-                            Button("Mixed audio") { s.audioLayout = "mixed" }
-                            Button("Separate audio") { s.audioLayout = "separate" }
-                        } label: {
-                            HStack {
-                                Text(s.audioLayout == "mixed" ? "Mixed audio" : (s.audioLayout == "separate" ? "Separate audio" : "Auto"))
-                                Spacer(minLength: 8)
-                                Image(systemName: "chevron.up.chevron.down").font(.system(size: 11))
-                            }.font(uiFont(13)).foregroundStyle(accent)
-                                .padding(.horizontal, 12).padding(.vertical, 9)
-                                .background(accent.opacity(0.06))
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                        }.menuStyle(.borderlessButton).menuIndicator(.hidden).disabled(s.busy)
-                            .accessibilityLabel("Audio layout")
-                            .help("Auto checks tracks and channels. Choose a layout manually if detection does not match your recording. Voices are detected within every source, including sources with several people.")
+            VStack(alignment: .leading, spacing: 12) {
+                RecordingPlayer(height: 170)
+                TranscribeControls(showAdvanced: $ui.showAdvanced, compact: true)
+                    .card(raised, radius: Radius.row + 4, padding: 12)
+                if s.document != nil && !s.quickExport { speakersCard }
+                detailsCard
+            }.padding(.leading, 24).padding(.trailing, 12).padding(.bottom, 24)
+        }
+    }
+
+    var speakersCard: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Speakers").font(uiFont(12, weight: .semibold)).foregroundStyle(muted)
+                Spacer()
+                Button { s.addSpeaker() } label: { Image(systemName: "plus") }
+                    .buttonStyle(IconButtonStyle(size: 24)).help("Add speaker").accessibilityLabel("Add speaker")
+            }.padding(.leading, 6).padding(.bottom, 2)
+            ForEach(s.speakers, id: \.self) { speaker in
+                HStack(spacing: 10) {
+                    Circle().fill(s.color(speaker)).frame(width: 8, height: 8)
+                    if Transcript.isUnknown(speaker) {
+                        Text("Unknown speaker").font(uiFont(13)).foregroundStyle(muted)
+                        Spacer()
+                    } else {
+                        TextField(speaker, text: Binding(get: { s.document?.name(speaker) ?? speaker },
+                                                         set: { s.rename(speaker, $0) }))
+                            .textFieldStyle(.plain).font(uiFont(13)).help("Speaker name")
+                        Button { s.removeSpeaker(speaker) } label: { Image(systemName: "xmark") }
+                            .buttonStyle(IconButtonStyle(size: 22)).disabled(s.busy)
+                            .accessibilityLabel("Remove \(s.document?.name(speaker) ?? speaker)")
+                            .help("Remove speaker. Their segments become Unknown speaker and need review.")
                     }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                if s.document != nil && !s.quickExport {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("Speakers").font(uiFont(13, weight: .medium)).padding(.bottom, 12)
-                        ForEach(s.speakers, id: \.self) { speaker in
-                            HStack(spacing: 10) {
-                                Circle().fill(s.color(speaker)).frame(width: 6, height: 6)
-                                if Transcript.isUnknown(speaker) {
-                                    Text("Unknown speaker").font(uiFont(13)).foregroundStyle(muted)
-                                    Spacer()
-                                } else {
-                                TextField(speaker, text: Binding(get: { s.document?.name(speaker) ?? speaker },
-                                    set: { s.rename(speaker, $0) }))
-                                    .textFieldStyle(.plain).font(uiFont(13))
-                                    .help("Speaker name")
-                                Button { s.removeSpeaker(speaker) } label: {
-                                    Image(systemName: "trash").font(.system(size: 13)).padding(6)
-                                }.buttonStyle(.plain).foregroundStyle(muted).disabled(s.busy)
-                                    .accessibilityLabel("Remove \(s.document?.name(speaker) ?? speaker)")
-                                    .help("Remove speaker. Their segments become Unknown speaker and need review.")
+                }.padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(ink.opacity(0.5), in: rounded(10))
+            }
+            if s.speakerRemovalUndo != nil {
+                HStack {
+                    Text("Speaker removed").foregroundStyle(muted)
+                    Spacer()
+                    Button("Undo") { s.undoSpeakerRemoval() }.buttonStyle(QuietButtonStyle(compact: true))
+                }.font(uiFont(12)).padding(.top, 6).padding(.leading, 6)
+            }
+        }.card(raised, radius: Radius.row + 4, padding: 12)
+    }
+
+    @ViewBuilder var detailsCard: some View {
+        let elapsed = s.busy ? nil : s.document?.processingTimeLabel
+        let warnings = s.document?.coverageWarnings ?? []
+        if elapsed != nil || !s.audioInfo.isEmpty || !s.modelInfo.isEmpty {
+            DisclosureGroup {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !s.modelInfo.isEmpty { Text(s.modelInfo) }
+                    if !s.audioInfo.isEmpty { Text(s.audioInfo) }
+                    if !warnings.isEmpty {
+                        Text("Transcript warnings · \(warnings.count) spans").foregroundStyle(accent)
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 6) {
+                                ForEach(Array(warnings.enumerated()), id: \.offset) { _, w in
+                                    Text(w).fixedSize(horizontal: false, vertical: true)
                                 }
-                            }.padding(.vertical, 12)
-                            Rectangle().fill(rule).frame(height: 1)
-                        }
-                        Button("+ Add speaker") { s.addSpeaker() }
-                            .buttonStyle(.plain).font(uiFont(12)).foregroundStyle(muted).padding(.top, 12)
-                        if s.speakerRemovalUndo != nil {
-                            HStack {
-                                Text("Speaker removed").foregroundStyle(muted)
-                                Spacer()
-                                Button("Undo") { s.undoSpeakerRemoval() }.buttonStyle(.plain).foregroundStyle(accent)
-                            }.font(uiFont(12)).padding(.top, 12)
-                        }
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                        }.frame(maxHeight: 150)
                     }
-                }
-                if s.busy {
-                    VStack(alignment: .leading, spacing: 14) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(s.stage).font(uiFont(13, weight: .medium))
-                                .fixedSize(horizontal: false, vertical: true)
-                            ProgressView(value: s.processingFraction)
-                                .progressViewStyle(.linear).tint(accent)
-                                .frame(maxWidth: .infinity)
-                                .accessibilityLabel(s.stage)
-                            let detail = s.processingDetail.isEmpty ? s.sourceProgress : s.processingDetail
-                            if !detail.isEmpty {
-                                Text(detail).font(uiFont(12)).foregroundStyle(muted)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        Button("Stop") { s.cancel() }.buttonStyle(QuietButtonStyle()).frame(maxWidth: .infinity)
-                    }
-                } else {
-                    Button { s.transcribe(quickExport: s.quickExport) } label: {
-                        Text(s.quickExport ? "Transcribe & export" : (s.document == nil ? "Transcribe" : "Transcribe again"))
-                            .frame(maxWidth: .infinity)
-                    }.buttonStyle(QuietButtonStyle(primary: true))
-                        .help(s.quickExport ? "Transcribe in the selected mode and save next to the source file." : (s.document == nil ? "Transcribe audio and identify speakers" : "Create a new version and keep the current transcript and edits."))
-                    if s.document == nil {
-                        Button("Choose another file") { s.choose() }.buttonStyle(.plain).font(uiFont(12)).foregroundStyle(muted)
-                    }
-                }
-            }.padding(24)
+                }.fixedSize(horizontal: false, vertical: true).textSelection(.enabled).padding(.top, 8)
+            } label: {
+                Text(elapsed ?? "Processing details").font(uiFont(12, weight: .medium))
+            }.font(uiFont(11)).foregroundStyle(muted)
+                .card(raised, radius: Radius.row + 4, padding: 14)
         }
     }
 
     var transcriptColumn: some View {
         VStack(spacing: 0) {
             if s.quickExport, let saved = s.savedExportURL {
-                VStack(alignment: .leading, spacing: 16) {
-                    Label("Transcript saved", systemImage: "checkmark.circle").font(uiFont(24, weight: .medium))
-                    Text(saved.lastPathComponent).font(uiFont(16)).textSelection(.enabled)
-                    Text(saved.deletingLastPathComponent().path).font(uiFont(13)).foregroundStyle(muted)
-                        .textSelection(.enabled)
-                    HStack(spacing: 14) {
-                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
-                            .buttonStyle(QuietButtonStyle(primary: true))
-                        Button("View transcript") { s.quickExport = false }.buttonStyle(QuietButtonStyle())
-                    }
-                }.padding(28).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                savedCard(saved)
             } else if let doc = s.document {
-                HStack(spacing: 14) {
-                    Image(systemName: "magnifyingglass").font(.system(size: 13)).foregroundStyle(muted)
-                    TextField("Search transcript", text: $s.search).textFieldStyle(.plain).font(uiFont(13))
-                    Picker("Speaker", selection: $s.filter) {
-                        Text("All speakers").tag("All")
-                        ForEach(s.speakers, id: \.self) { Text(doc.name($0)).tag($0) }
-                    }.labelsHidden().font(uiFont(12)).frame(maxWidth: 170, alignment: .trailing)
-                }.padding(14).background(Color(red: 12/255, green: 12/255, blue: 12/255))
-                    .overlay(Rectangle().stroke(rule, lineWidth: 1)).padding(.horizontal, 28).padding(.vertical, 22)
-                if !doc.segments.isEmpty {
-                    HStack(spacing: 12) {
-                        Button { s.reviewOnly.toggle() } label: {
-                            HStack(spacing: 6) {
-                                Text(s.reviewCount == 0 ? "All segments reviewed" : (s.reviewCount == 1 ? "1 segment needs review" : "\(s.reviewCount) segments need review"))
-                                Image(systemName: s.reviewOnly ? "eye.fill" : "eye")
-                                    .font(.system(size: 13))
-                            }
-                            .foregroundStyle(s.reviewCount == 0 ? muted : accent)
-                            .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
-                            .help(s.reviewOnly ? "Show all segments" : "Show only segments that need review")
-                            .accessibilityLabel("Needs review")
-                            .accessibilityValue(s.reviewOnly ? "On" : "Off")
-                        Spacer(minLength: 8)
-                        Button {
-                            playbackInteraction.following.toggle()
-                            if playbackInteraction.following { playbackInteraction.request = UUID() }
-                        } label: {
-                            Label(playbackInteraction.following ? "Following" : "Follow playback", systemImage: "scope")
-                                .foregroundStyle(playbackInteraction.following ? accent : muted)
-                        }.buttonStyle(.plain)
-                            .help("Jump to the current segment and follow playback. Scroll manually to stop. Active filters still apply.")
-                            .accessibilityValue(playbackInteraction.following ? "On" : "Off")
-                        Toggle("Confirm all", isOn: Binding(
-                            get: { s.reviewCount == 0 },
-                            set: { if $0 { s.confirmAllReviews() } }))
-                            .toggleStyle(.checkbox).disabled(s.reviewCount == 0)
-                            .help("Accept every speaker assignment in this transcript, including hidden segments.")
-                    }.font(uiFont(13)).padding(.horizontal, 28).padding(.bottom, 16)
-                }
+                transcriptToolbar(doc)
                 ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(spacing: 0) {
-                        ForEach(s.visible) { segment in
-                            SegmentRow(segment: segment).id(segment.id)
-                        }
-                        if s.visible.isEmpty {
-                            Text(doc.segments.isEmpty ? "No speech detected" : (s.reviewOnly && s.reviewCount == 0 ? "All segments reviewed. Turn off the review filter to see the transcript." : "No matching segments"))
-                                .font(uiFont(14)).foregroundStyle(muted).padding(40)
-                        }
-                    }.background(ManualTranscriptScroll { playbackInteraction.following = false })
-                        .padding(.horizontal, 28).padding(.bottom, 28)
-                }
-                .onChange(of: playbackInteraction.request) { _, _ in
-                    followPlayback(proxy, force: true)
-                }
-                .onChange(of: s.currentTime) { _, time in
-                    if let segment = doc.segments.first(where: { time >= $0.start && time < $0.end }), segment.id != s.selected {
-                        s.selected = segment.id
+                    ScrollView {
+                        LazyVStack(spacing: 4) {
+                            ForEach(s.visible) { segment in SegmentRow(segment: segment).id(segment.id) }
+                            if s.visible.isEmpty {
+                                Text(doc.segments.isEmpty ? "No speech detected" : (s.reviewOnly && s.reviewCount == 0 ? "All segments reviewed. Turn off the review filter to see the transcript." : "No matching segments"))
+                                    .font(uiFont(14)).foregroundStyle(muted).padding(40)
+                            }
+                        }.background(ManualTranscriptScroll { playbackInteraction.following = false })
+                            .padding(.leading, 12).padding(.trailing, 24).padding(.bottom, 24)
                     }
-                    followPlayback(proxy)
+                    .onChange(of: playbackInteraction.request) { _, _ in followPlayback(proxy, force: true) }
+                    .onChange(of: s.currentTime) { _, time in
+                        if let segment = doc.segments.first(where: { time >= $0.start && time < $0.end }), segment.id != s.selected {
+                            s.selected = segment.id
+                        }
+                        followPlayback(proxy)
+                    }
                 }
-                }
-            } else {
-                Text(s.busy ? "Processing recording…" : "Click Transcribe to create your transcript.")
-                    .font(uiFont(14)).foregroundStyle(muted).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    func transcriptToolbar(_ doc: Transcript) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(muted)
+                    TextField("Search", text: $s.search).textFieldStyle(.plain).font(uiFont(13))
+                    if !s.search.isEmpty {
+                        Button { s.search = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).foregroundStyle(muted).accessibilityLabel("Clear search")
+                    }
+                }.padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(soft, in: Capsule())
+                ChoicePill(symbol: "person.2", title: s.filter == "All" ? "All speakers" : doc.name(s.filter),
+                           heading: "Show", choices: [Choice(value: "All", title: "All speakers")] +
+                            s.speakers.map { Choice(value: $0, title: doc.name($0)) },
+                           selection: $s.filter, width: 220)
+            }
+            if !doc.segments.isEmpty {
+                HStack(spacing: 8) {
+                    if s.reviewCount > 0 || s.reviewOnly {
+                        toggleChip(s.reviewCount == 1 ? "1 to review" : "\(s.reviewCount) to review",
+                                   symbol: "exclamationmark.circle", on: s.reviewOnly, tint: accent) { s.reviewOnly.toggle() }
+                            .help(s.reviewOnly ? "Show all segments" : "Show only segments that need review")
+                        if s.reviewCount > 0 {
+                            toggleChip("Confirm all", symbol: "checkmark", on: false) { s.confirmAllReviews() }
+                                .help("Accept every speaker assignment in this transcript, including hidden segments.")
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    toggleChip(playbackInteraction.following ? "Following" : "Follow playback", symbol: "scope",
+                               on: playbackInteraction.following) {
+                        playbackInteraction.following.toggle()
+                        if playbackInteraction.following { playbackInteraction.request = UUID() }
+                    }.help("Jump to the current segment and follow playback. Scroll manually to stop.")
+                }
+            }
+        }.padding(.leading, 12).padding(.trailing, 24).padding(.bottom, 12)
+    }
+
+    func toggleChip(_ title: String, symbol: String, on: Bool, tint: Color = textColor,
+                    action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol).font(uiFont(12, weight: .medium))
+                .padding(.horizontal, 11).padding(.vertical, 6)
+                .foregroundStyle(on ? ink : (tint == textColor ? muted : tint))
+                .background(on ? tint : soft, in: Capsule())
+                .contentShape(Capsule())
+        }.buttonStyle(.plain).accessibilityValue(on ? "On" : "Off")
+    }
+
+    func savedCard(_ saved: URL) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 40)).foregroundStyle(palette[1])
+            Text("Transcript saved").font(uiFont(22, weight: .semibold))
+            VStack(spacing: 4) {
+                Text(saved.lastPathComponent).font(uiFont(14)).textSelection(.enabled)
+                Text(saved.deletingLastPathComponent().path).font(uiFont(12)).foregroundStyle(muted)
+                    .textSelection(.enabled).multilineTextAlignment(.center)
+            }
+            HStack(spacing: 10) {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([saved]) }
+                    .buttonStyle(QuietButtonStyle(primary: true))
+                Button("View transcript") { s.quickExport = false }.buttonStyle(QuietButtonStyle())
+            }.padding(.top, 4)
+        }.padding(32).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func followPlayback(_ proxy: ScrollViewProxy, force: Bool = false) {
@@ -737,3 +416,23 @@ struct ContentView: View {
     }
 }
 
+private struct LibraryRow: View {
+    @EnvironmentObject var s: Studio
+    let doc: Transcript
+    @StateObject private var ui = ViewState()
+
+    var body: some View {
+        let selected = s.document?.id == doc.id
+        Button { s.open(doc) } label: {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(doc.title).font(uiFont(13, weight: selected ? .medium : .regular)).lineLimit(1)
+                    .foregroundStyle(textColor)
+                Text("\(stamp(doc.duration)) · \(doc.created.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "en_US"))))")
+                    .font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 8).padding(.vertical, 8)
+                .background(selected ? raised : (ui.hovered ? panel : .clear), in: rounded(Radius.control))
+                .contentShape(rounded(Radius.control))
+        }.buttonStyle(.plain).disabled(s.busy).help(doc.title).onHover { ui.hovered = $0 }
+    }
+}
