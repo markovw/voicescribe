@@ -33,7 +33,14 @@ struct TranscribeControls: View {
                 transcribeButton.frame(maxWidth: .infinity)
             }
         } else {
-            HStack(spacing: 8) { choosers; Spacer(minLength: 8); transcribeButton }
+            // Falls back to the stacked layout when one row would not fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { choosers; Spacer(minLength: 8); transcribeButton.fixedSize() }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) { choosers; Spacer(minLength: 0) }
+                    transcribeButton.frame(maxWidth: .infinity)
+                }
+            }
         }
     }
 
@@ -47,7 +54,7 @@ struct TranscribeControls: View {
                 ForEach(CloudLanguage.allCases) { Text($0.title).tag($0) }
             }.labelsHidden().pickerStyle(.menu).fixedSize().help("Spoken language")
         } else if !compact {
-            Label("Auto-detect language", systemImage: "globe").font(uiFont(12)).foregroundStyle(muted)
+            Label("Auto-detect language", systemImage: "globe").lineLimit(1).fixedSize().font(uiFont(12)).foregroundStyle(muted)
                 .help("Local models detect the spoken language automatically, including mixed languages.")
         }
         if compact { Spacer(minLength: 0) }

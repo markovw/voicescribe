@@ -113,7 +113,7 @@ struct ContentView: View {
                             .buttonStyle(.borderless).disabled(s.busy)
                             .help("Clear library").accessibilityLabel("Clear library")
                     }
-                }
+                }.padding(.trailing, 8)
             }
         }
         .listStyle(.sidebar)
@@ -344,7 +344,16 @@ struct ContentView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
+    /// Full labels when they fit; otherwise the secondary toggles collapse to icons.
     func transcriptToolbar(_ doc: Transcript) -> some View {
+        ViewThatFits(in: .horizontal) {
+            transcriptControls(doc, density: .full)
+            transcriptControls(doc, density: .reviewLabel)
+            transcriptControls(doc, density: .icons)
+        }.padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    func transcriptControls(_ doc: Transcript, density: ToolbarDensity) -> some View {
         HStack(spacing: 10) {
             Picker("Speaker", selection: $s.filter) {
                 Text("All Speakers").tag("All")
@@ -354,24 +363,25 @@ struct ContentView: View {
             if !doc.segments.isEmpty {
                 if s.reviewCount > 0 || s.reviewOnly {
                     Toggle(isOn: $s.reviewOnly) {
-                        Label(s.reviewCount == 1 ? "1 to Review" : "\(s.reviewCount) to Review", systemImage: "exclamationmark.circle")
-                    }.toggleStyle(.button).tint(warning)
+                        Label(density == .icons ? "\(s.reviewCount)" : (s.reviewCount == 1 ? "1 to Review" : "\(s.reviewCount) to Review"),
+                              systemImage: "exclamationmark.circle").labelStyle(.titleAndIcon)
+                    }.toggleStyle(.button).tint(warning).fixedSize()
                         .help(s.reviewOnly ? "Show all segments" : "Show only segments that need review")
                     if s.reviewCount > 0 {
                         Button { s.confirmAllReviews() } label: { Label("Confirm All", systemImage: "checkmark") }
-                            .pushButton()
+                            .pushButton().fixedSize()
                             .help("Accept every speaker assignment in this transcript, including hidden segments.")
                     }
                 }
-                Spacer(minLength: 8)
+                Spacer(minLength: 0)
                 Toggle(isOn: Binding(get: { playbackInteraction.following }, set: { on in
                     playbackInteraction.following = on
                     if on { playbackInteraction.request = UUID() }
                 })) { Label("Follow Playback", systemImage: "scope") }
-                    .toggleStyle(.button)
+                    .toggleStyle(.button).fixedSize()
                     .help("Jump to the current segment and follow playback. Scroll manually to stop.")
             } else { Spacer() }
-        }.controlSize(.regular).padding(.horizontal, 16).padding(.vertical, 10)
+        }.labelStyle(TitleOrIcon(iconOnly: density != .full))
     }
 
     func savedBanner(_ saved: URL) -> some View {
@@ -410,5 +420,15 @@ private struct LibraryRow: View {
             Text("\(stamp(doc.duration)) · \(doc.created.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(Locale(identifier: "en_US"))))")
                 .font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
         }.padding(.vertical, 2).help(doc.title)
+    }
+}
+
+/// Steps the transcript controls take, widest first, so they shrink instead of clipping.
+enum ToolbarDensity { case full, reviewLabel, icons }
+
+private struct TitleOrIcon: LabelStyle {
+    let iconOnly: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        if iconOnly { configuration.icon } else { Label(configuration) }
     }
 }

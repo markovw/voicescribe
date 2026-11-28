@@ -13,7 +13,10 @@ import CoreText
         WindowGroup {
             ContentView().environmentObject(studio)
                 .frame(minWidth: 1000, minHeight: 640)
-                .onAppear { NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
+                .onAppear {
+                    NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
+                    UISnapshotState.apply(to: studio)
+                }
         }.defaultSize(width: 1320, height: 850)
         .windowToolbarStyle(.unified)
         .commands {

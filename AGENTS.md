@@ -22,6 +22,7 @@ Run from the repository root with Xcode command-line tools installed:
 - `rtk proxy zsh build.sh --rebuild-engine`: rebuild the release engine after engine changes.
 - `rtk proxy zsh test.sh`: run attribution, transcript/export, and native file-drop regressions; requires the built engine.
 - `rtk proxy open /Applications/VoiceScribe.app`: launch the installed build.
+- `zsh scripts/snapshot-ui.sh [out-dir]`: capture window snapshots (empty, setup, document, saved; dark, light and minimum width) from a synthetic isolated library. Compare before/after for every UI change; output defaults to ignored `work/ui-snapshots`.
 - `rtk proxy zsh package-dmg.sh`: package the built app into `dist/VoiceScribe.dmg`.
 
 ## Coding Style & Naming Conventions
