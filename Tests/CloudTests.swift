@@ -283,7 +283,9 @@ private func request(_ mode: TranscriptionMode, vocabulary: String = "", perTrac
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let stored = UserDefaultsPreferences(defaults: defaults)
-        assert(stored.load().cloudLanguage == .russian)
+        assert(stored.load().cloudLanguage == .english)
+        defaults.set("ru", forKey: "cloudLanguage")
+        assert(stored.load().cloudLanguage == .english, "Legacy Russian default must not survive the English default")
         // One speaker per track is on for a fresh install; an explicit choice persists.
         assert(stored.load().oneSpeakerPerSource)
         var off = TranscriptionPreferences(); off.oneSpeakerPerSource = false
