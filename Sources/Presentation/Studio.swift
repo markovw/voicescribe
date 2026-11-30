@@ -94,7 +94,35 @@ import UniformTypeIdentifiers
     @Published var quickFormat = "md" {
         didSet { persistPreferences() }
     }
+    /// Where automatic saves go; nil keeps them next to the source file.
+    @Published var saveFolder: URL? {
+        didSet { persistPreferences() }
+    }
     @Published var savedExportURL: URL?
+    /// Files still waiting in a batch, in processing order.
+    @Published private(set) var queue: [URL] = []
+    /// "File 3 of 10 · lesson.mov" while a batch runs.
+    @Published private(set) var batchLabel = ""
+    /// Every file of the running batch with its state, for the queue list.
+    @Published private(set) var batchItems: [BatchItem] = []
+    /// Outcome of the last finished or stopped batch.
+    @Published var batchSummary: String?
+    private var batch = BatchProgress()
+    /// The file the running transcription works on; the window may show another transcript meanwhile.
+    @Published private(set) var jobSource: URL?
+    /// Set when another transcript is opened while a job runs, so the job stops updating the window.
+    @Published private(set) var leftJob = false
+    /// Transcript the running job refines; nil for a new file.
+    private var jobDocumentID: UUID?
+    private var jobAudioInfo = ""
+    private var jobModelInfo = ""
+    /// True while the window shows the running transcription.
+    var isViewingJob: Bool { busy && !leftJob }
+    /// "3 / 10" while a batch runs.
+    var jobPosition: String? {
+        guard let current = batchItems.firstIndex(where: { $0.state == .running }) else { return nil }
+        return "\(current + 1) / \(batchItems.count)"
+    }
     @Published var audioInfo = ""
     @Published var audioLayout = "automatic"
     @Published var sourceProgress = ""
@@ -142,6 +170,7 @@ import UniformTypeIdentifiers
         cloudLanguage = settings.cloudLanguage
         quickExport = settings.quickExport
         quickFormat = settings.quickFormat
+        saveFolder = settings.saveFolder.map { URL(fileURLWithPath: $0, isDirectory: true) }
         hasCloudKey = credentials?.hasSecret ?? false
         isRestoringPreferences = false
         do { history = try repository.load() }
@@ -170,10 +199,117 @@ import UniformTypeIdentifiers
 
     func choose() {
         let p = NSOpenPanel(); p.allowedContentTypes = [.movie, .audio]
-        p.allowsMultipleSelection = false
+        p.allowsMultipleSelection = true
+        p.canChooseDirectories = true
+        p.message = "Choose one file, several files or a folder. Several files are transcribed one after another."
         p.begin { [weak self] response in
-            if response == .OK, let url = p.url { Task { @MainActor in self?.load(url) } }
+            let urls = p.urls
+            if response == .OK, !urls.isEmpty { Task { @MainActor in self?.open(urls) } }
         }
+    }
+    func chooseSaveFolder() {
+        let p = NSOpenPanel()
+        p.canChooseFiles = false; p.canChooseDirectories = true; p.canCreateDirectories = true
+        p.prompt = "Use Folder"
+        p.directoryURL = saveFolder ?? source?.deletingLastPathComponent()
+        p.begin { [weak self] response in
+            if response == .OK, let url = p.url { Task { @MainActor in self?.saveFolder = url } }
+        }
+    }
+
+    /// "next to the source file" or "in <folder>", for interface copy.
+    var saveDestinationText: String {
+        saveFolder.map { "in \($0.lastPathComponent)" } ?? "next to the source file"
+    }
+
+    /// One file opens as before; several files or a folder start a batch.
+    func open(_ urls: [URL]) {
+        guard !busy else { return }
+        let media = MediaFiles.expand(urls)
+        if media.isEmpty {
+            error = "No audio or video files found. Choose MP4, MOV, M4A, MP3 or WAV files."
+        } else if media.count == 1 && urls.count == 1 && !MediaFiles.isFolder(urls[0]) {
+            load(media[0])
+        } else {
+            startBatch(media)
+        }
+    }
+
+    /// Transcribes `files` one after another and saves each result automatically.
+    /// Files that already have a saved transcript in the destination are skipped.
+    func startBatch(_ files: [URL]) {
+        guard !busy else { return }
+        if mode == .cloud && !hasCloudKey {
+            error = "Add your Deepgram API key before transcribing several files."
+            return
+        }
+        let format = quickFormat
+        let pending = files.filter { file in
+            let folder = saveFolder ?? file.deletingLastPathComponent()
+            let target = folder.appendingPathComponent(Transcript.savedName(for: file, format: format))
+            return !FileManager.default.fileExists(atPath: target.path)
+        }
+        batch = BatchProgress(total: pending.count, skipped: files.count - pending.count)
+        batchSummary = nil; error = nil; transcriptionFailure = nil
+        queue = pending
+        batchItems = pending.map { BatchItem(url: $0) }
+        leftJob = false
+        runNextInBatch()
+    }
+
+    private func runNextInBatch() {
+        guard !queue.isEmpty else { finishBatch(stopped: false); return }
+        let next = queue.removeFirst()
+        batch.index += 1
+        setBatchState(.running, at: batch.index - 1)
+        batchLabel = "File \(batch.index) of \(batch.total) · \(next.lastPathComponent)"
+        // A transcript opened meanwhile stays on screen; the queue moves on behind it.
+        if !leftJob {
+            source = next; player?.pause(); player = AVPlayer(url: next)
+            document = nil; selected = nil; search = ""; filter = "All"; reviewOnly = false
+            audioInfo = ""; audioLayout = "automatic"; modelInfo = ""
+        }
+        transcribe(file: next, quickExport: true, inBatch: true)
+    }
+
+    /// Returns the window to the running transcription.
+    func showJob() {
+        guard busy, let jobSource else { return }
+        leftJob = false
+        speakerRemovalUndo = nil; savedExportURL = nil
+        source = jobSource; player?.pause(); player = AVPlayer(url: jobSource)
+        document = jobDocumentID.flatMap { id in history.first { $0.id == id } }
+        selected = nil; search = ""; filter = "All"; reviewOnly = false
+        audioInfo = jobAudioInfo; modelInfo = jobModelInfo; audioLayout = "automatic"
+    }
+
+    /// Fixed mid-batch state for UI snapshots only; runs nothing. `browsing` opens
+    /// the newest transcript as if the user had left the queue.
+    func showSnapshotBatch(_ files: [URL], browsing: Bool = false) {
+        batchItems = files.enumerated().map { i, url in
+            BatchItem(url: url, state: i < 2 ? .saved : i == 2 ? .running : .waiting)
+        }
+        if let current = batchItems.first(where: { $0.state == .running }) { load(current.url); jobSource = current.url }
+        busy = true; stage = "Transcribing with Deepgram…"; processingFraction = 0.4
+        if browsing, let doc = history.first { open(doc) }
+    }
+
+    private func setBatchState(_ state: BatchItem.State, at index: Int) {
+        guard batchItems.indices.contains(index) else { return }
+        batchItems[index].state = state
+    }
+
+    private func finishBatch(stopped: Bool) {
+        let remaining = queue.count
+        queue = []; batchLabel = ""; batchItems = []
+        var parts = ["Saved \(batch.saved) of \(batch.total + batch.skipped)"]
+        if batch.skipped > 0 { parts.append("\(batch.skipped) already transcribed") }
+        if !batch.failed.isEmpty { parts.append("\(batch.failed.count) failed: \(batch.failed.joined(separator: ", "))") }
+        if stopped && remaining > 0 { parts.append("stopped with \(remaining) not started") }
+        batchSummary = parts.joined(separator: " · ")
+        // The summary lists failures; the last file's own message would repeat it.
+        transcriptionFailure = nil
+        batch = BatchProgress()
     }
     func load(_ url: URL) {
         guard !busy else { return }
@@ -184,8 +320,10 @@ import UniformTypeIdentifiers
         audioInfo = ""; audioLayout = "automatic"; modelInfo = ""
         if quickExport { transcribe(quickExport: true) }
     }
+    /// Opens a saved transcript. While a job runs, the job keeps going in the
+    /// background unless this is the transcript it refines.
     func open(_ doc: Transcript) {
-        guard !busy else { return }
+        if busy { leftJob = doc.id != jobDocumentID }
         speakerRemovalUndo = nil
         savedExportURL = nil
         audioInfo = doc.audioLayout ?? ""; audioLayout = "automatic"
@@ -201,12 +339,29 @@ import UniformTypeIdentifiers
     func newDocument() { guard !busy else { return }; player?.pause(); player = nil; source = nil; document = nil; error = nil; transcriptionFailure = nil; audioInfo = ""; audioLayout = "automatic"; modelInfo = "" }
     func save() {
         guard let doc = document else { return }
+        store(doc)
+    }
+    private func store(_ doc: Transcript) {
         if let index = history.firstIndex(where: { $0.id == doc.id }) { history[index] = doc }
         else { history.insert(doc, at: 0) }
+        persistHistory()
+    }
+    private func persistHistory() {
         do {
             try repository.save(history)
         } catch { self.error = "Could not save changes: \(error.localizedDescription)" }
     }
+    /// Moves transcripts between Done and Settled.
+    func setSettled(_ ids: Set<UUID>, _ settled: Bool) {
+        var changed = false
+        for i in history.indices where ids.contains(history[i].id) && history[i].isSettled != settled {
+            history[i].settled = settled; changed = true
+        }
+        guard changed else { return }
+        if let id = document?.id, ids.contains(id) { document?.settled = settled }
+        persistHistory()
+    }
+    func settleAll() { setSettled(Set(history.filter { !$0.isSettled }.map(\.id)), true) }
     @discardableResult
     func clearLibrary() -> Bool {
         guard !busy, !history.isEmpty else { return false }
@@ -290,7 +445,7 @@ import UniformTypeIdentifiers
         doc.names["Speaker \(n)"] = "Speaker \(n)"; document = doc; save()
     }
     func removeSpeaker(_ speaker: String) {
-        guard !busy, var doc = document, !Transcript.isUnknown(speaker) else { return }
+        guard !isViewingJob, var doc = document, !Transcript.isUnknown(speaker) else { return }
         speakerRemovalUndo = doc
         doc.removeSpeaker(speaker)
         document = doc
@@ -317,7 +472,7 @@ import UniformTypeIdentifiers
         preferences.save(TranscriptionPreferences(speakerCount: count, mode: mode,
             fastModel: fastModel, accurateModel: accurateModel, voiceModel: voiceModel,
             oneSpeakerPerSource: oneSpeakerPerSource, vocabulary: vocabulary, cloudLanguage: cloudLanguage,
-            quickExport: quickExport, quickFormat: quickFormat))
+            quickExport: quickExport, quickFormat: quickFormat, saveFolder: saveFolder?.path))
     }
 
     /// Returns false and sets `error` when the key could not be stored.
@@ -336,6 +491,7 @@ import UniformTypeIdentifiers
     }
 
     func cancel() {
+        batch.stopping = !batchLabel.isEmpty
         task?.cancel()
         transcriptionService?.cancel()
         stage = "Stopping…"
@@ -350,31 +506,40 @@ import UniformTypeIdentifiers
         stage = progress.stage
         processingFraction = progress.fraction
         processingDetail = progress.detail
-        audioInfo = progress.audioInfo
-        modelInfo = progress.modelInfo
+        jobAudioInfo = progress.audioInfo
+        jobModelInfo = progress.modelInfo
+        if !leftJob { audioInfo = progress.audioInfo; modelInfo = progress.modelInfo }
         sourceProgress = progress.sourceProgress
     }
 
-    func transcribe(quickExport: Bool = false) {
-        guard let source, !busy else { return }
-        speakerRemovalUndo = nil
-        savedExportURL = nil
-        let previous = document
+    /// Transcribes `file`, or the open source. A batch passes each file and keeps
+    /// going while the window shows another transcript.
+    func transcribe(file: URL? = nil, quickExport: Bool = false, inBatch: Bool = false) {
+        guard let source = file ?? source, !busy else { return }
+        if !inBatch { leftJob = false }
+        if !leftJob { speakerRemovalUndo = nil; savedExportURL = nil }
+        let previous = inBatch ? nil : document
         let request = TranscriptionRequest(source: source, speakerCount: count, mode: mode,
             model: recognitionModel, voiceModel: voiceModel, vocabulary: vocabulary,
-            audioLayout: audioLayout, oneSpeakerPerSource: oneSpeakerPerSource, cloudLanguage: cloudLanguage)
+            audioLayout: inBatch ? "automatic" : audioLayout, oneSpeakerPerSource: oneSpeakerPerSource, cloudLanguage: cloudLanguage)
         let outputFormat = quickFormat
+        let outputFolder = saveFolder
+        let name = source.lastPathComponent
         let service = makeTranscriptionService()
         service.onProgress = { [weak self] progress in self?.apply(progress) }
         transcriptionService = service
+        jobSource = source; jobDocumentID = previous?.id
+        jobAudioInfo = ""; jobModelInfo = ""
         busy = true
         error = nil
         transcriptionFailure = nil
         stage = "Preparing audio…"
         processingFraction = nil
         processingDetail = ""
-        player?.pause()
+        if !leftJob { player?.pause() }
         task = Task {
+            var outcome = BatchOutcome.failed
+            do {
             defer {
                 service.onProgress = nil
                 transcriptionService = nil
@@ -386,29 +551,48 @@ import UniformTypeIdentifiers
             do {
                 let refined = try await service.transcribe(request, previous: previous)
                 try Task.checkCancellation()
-                document = refined
-                selected = nil
-                filter = "All"
-                reviewOnly = false
-                save()
+                // New results wait in Done until the user settles them.
+                var fresh = refined
+                fresh.settled = false
+                store(fresh)
+                if !leftJob {
+                    document = fresh
+                    selected = nil
+                    filter = "All"
+                    reviewOnly = false
+                }
                 stage = refined.segments.isEmpty ? "No speech detected" : "Transcript ready"
                 if quickExport {
                     stage = "Saving transcript…"
                     do {
-                        savedExportURL = try refined.writeNextToSource(format: outputFormat)
+                        let saved = try refined.writeTranscript(format: outputFormat, to: outputFolder)
+                        if !leftJob { savedExportURL = saved }
                         stage = "Transcript saved"
+                        outcome = .saved
                     } catch {
-                        self.error = "Transcript ready, but it could not be saved next to the source file. Use Export to choose another folder. \(error.localizedDescription)"
+                        let place = outputFolder.map { "in \($0.path)" } ?? "next to the source file"
+                        self.error = "Transcript ready, but it could not be saved \(place). Use Export to choose another folder. \(error.localizedDescription)"
                         stage = "Export failed"
                     }
-                }
+                } else { outcome = .saved }
             } catch is CancellationError {
+                outcome = .stopped
                 stage = "Processing stopped"
                 transcriptionFailure = "Transcription stopped. Nothing was saved."
             } catch {
                 stage = "Could not process this file"
                 transcriptionFailure = "Transcription failed. Nothing was saved. \(error.localizedDescription)"
             }
+            }
+            guard inBatch else { return }
+            switch outcome {
+            case .saved: batch.saved += 1
+            case .failed: batch.failed.append(name)
+            case .stopped: break
+            }
+            setBatchState(outcome == .saved ? .saved : outcome == .failed ? .failed : .waiting, at: batch.index - 1)
+            if outcome == .stopped || batch.stopping { finishBatch(stopped: true) }
+            else { runNextInBatch() }
         }
     }
     func export(_ format: String) {
@@ -425,3 +609,46 @@ import UniformTypeIdentifiers
     }
 }
 
+
+private enum BatchOutcome { case saved, failed, stopped }
+
+struct BatchItem: Identifiable, Equatable {
+    enum State { case waiting, running, saved, failed }
+    let url: URL
+    var state = State.waiting
+    var id: URL { url }
+}
+
+private struct BatchProgress {
+    var total = 0
+    var skipped = 0
+    var index = 0
+    var saved = 0
+    var failed: [String] = []
+    var stopping = false
+}
+
+/// Resolves dropped or chosen items into media files; folders contribute their
+/// top-level audio and video files in Finder name order.
+enum MediaFiles {
+    static func isFolder(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+    static func isMedia(_ url: URL) -> Bool {
+        guard let type = UTType(filenameExtension: url.pathExtension) else { return false }
+        return type.conforms(to: .movie) || type.conforms(to: .audio)
+    }
+    static func expand(_ urls: [URL]) -> [URL] {
+        var result: [URL] = []
+        for url in urls {
+            if isFolder(url) {
+                let items = (try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles])) ?? []
+                result += items.filter { !isFolder($0) && isMedia($0) }
+                    .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+            } else if isMedia(url) { result.append(url) }
+        }
+        var seen = Set<String>()
+        return result.filter { seen.insert($0.standardizedFileURL.path).inserted }
+    }
+}
