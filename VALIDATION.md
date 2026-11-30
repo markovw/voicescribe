@@ -231,11 +231,11 @@ preference; UI snapshots checked. Unverified: a real multi-file Deepgram batch.
 
 The sidebar no longer locks while a transcription runs. New transcripts land in Done
 (`settled: false`) until settled from the toolbar, the context menu or Settle All;
-Settled is a collapsible section and older libraries (no field) load as settled. The
+Settled is pinned at the bottom under the running job and expands in place; older libraries (no field) load as settled. The
 running job is pinned at the bottom (file, stage, batch position, Stop in its menu);
 opening another transcript keeps the queue running behind it without replacing the
 window, and the pinned row returns to the queue. The opaque footer fixes list rows
 showing through the privacy label. `StudioTests` and `RepositoryTests` cover
 browsing mid-batch, Done/Settled persistence and the legacy library; snapshots include
-the new `browse` state and now run off-screen without focus or a Dock icon.
+the new `browse` state and now start through `open -g -n` off-screen, without focus or a Dock icon.
 Unverified: a real long Deepgram batch while browsing and editing another transcript.
