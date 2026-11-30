@@ -18,6 +18,7 @@ struct TranscribeControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if s.busy { progress } else {
+                if let failure = s.transcriptionFailure { failureNote(failure) }
                 pills
                 if s.mode == .cloud && !s.hasCloudKey { keyField }
             }
@@ -83,6 +84,17 @@ struct TranscribeControls: View {
                 .pushButton()
                 .disabled(ui.keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
+    }
+
+    func failureNote(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(warning)
+            Text(text).font(uiFont(12)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button { s.transcriptionFailure = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(.borderless).help("Dismiss message").accessibilityLabel("Dismiss message")
+        }.padding(.horizontal, 10).padding(.vertical, 8)
+            .card(warning.opacity(0.12), radius: Radius.row)
     }
 
     var progress: some View {

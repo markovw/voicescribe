@@ -27,6 +27,8 @@ import UniformTypeIdentifiers
     @Published var processingFraction: Double?
     @Published var processingDetail = ""
     @Published var error: String?
+    /// Why the last run produced nothing; stays in the controls until the next action.
+    @Published var transcriptionFailure: String?
     @Published var count = 0 {
         didSet { persistPreferences() }
     }
@@ -48,7 +50,7 @@ import UniformTypeIdentifiers
     @Published var vocabulary = "" {
         didSet { persistPreferences() }
     }
-    @Published var cloudLanguage: CloudLanguage = .english {
+    @Published var cloudLanguage: CloudLanguage = .automatic {
         didSet { persistPreferences() }
     }
     @Published private(set) var hasCloudKey = false
@@ -148,7 +150,7 @@ import UniformTypeIdentifiers
         guard !busy else { return }
         speakerRemovalUndo = nil
         source = url; player?.pause(); player = AVPlayer(url: url)
-        document = nil; selected = nil; error = nil; search = ""; filter = "All"; reviewOnly = false
+        document = nil; selected = nil; error = nil; transcriptionFailure = nil; search = ""; filter = "All"; reviewOnly = false
         savedExportURL = nil
         audioInfo = ""; audioLayout = "automatic"; modelInfo = ""
         if quickExport { transcribe(quickExport: true) }
@@ -160,14 +162,14 @@ import UniformTypeIdentifiers
         audioInfo = doc.audioLayout ?? ""; audioLayout = "automatic"
         modelInfo = doc.modelSummary ?? ""
         let sourceURL = URL(fileURLWithPath: doc.sourcePath)
-        document = doc; source = sourceURL
+        document = doc; source = sourceURL; transcriptionFailure = nil
         player?.pause(); player = AVPlayer(url: sourceURL); selected = nil; filter = "All"; search = ""
         reviewOnly = false
         if !FileManager.default.fileExists(atPath: doc.sourcePath) {
             error = "Source file is unavailable. You can edit and export the transcript. Restore the file to play it: \(doc.sourcePath)"
         } else { error = nil }
     }
-    func newDocument() { guard !busy else { return }; player?.pause(); player = nil; source = nil; document = nil; error = nil; audioInfo = ""; audioLayout = "automatic"; modelInfo = "" }
+    func newDocument() { guard !busy else { return }; player?.pause(); player = nil; source = nil; document = nil; error = nil; transcriptionFailure = nil; audioInfo = ""; audioLayout = "automatic"; modelInfo = "" }
     func save() {
         guard let doc = document else { return }
         if let index = history.firstIndex(where: { $0.id == doc.id }) { history[index] = doc }
@@ -338,6 +340,7 @@ import UniformTypeIdentifiers
         transcriptionService = service
         busy = true
         error = nil
+        transcriptionFailure = nil
         stage = "Preparing audio…"
         processingFraction = nil
         processingDetail = ""
@@ -372,9 +375,10 @@ import UniformTypeIdentifiers
                 }
             } catch is CancellationError {
                 stage = "Processing stopped"
+                transcriptionFailure = "Transcription stopped. Nothing was saved."
             } catch {
-                self.error = error.localizedDescription
                 stage = "Could not process this file"
+                transcriptionFailure = "Transcription failed. Nothing was saved. \(error.localizedDescription)"
             }
         }
     }
