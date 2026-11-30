@@ -12,6 +12,9 @@ struct Transcript: Codable, Identifiable {
     var processingDuration: Double? = nil
     var modelSummary: String? = nil
     var coverageWarnings: [String]? = nil
+    /// false while a fresh transcript waits in Done; nil (older libraries) or true once settled.
+    var settled: Bool? = nil
+    var isSettled: Bool { settled != false }
     var processingTimeLabel: String? {
         guard let duration = processingDuration, duration.isFinite, duration >= 0 else { return nil }
         let seconds = max(1, Int(duration.rounded()))

@@ -3,7 +3,10 @@ import Foundation
 extension Transcript {
     func exported(_ format: String) throws -> String {
         if format == "json" {
-            return String(decoding: try JSONEncoder.pretty.encode(self), as: UTF8.self)
+            // Done/Settled is library state, not part of the transcript.
+            var project = self
+            project.settled = nil
+            return String(decoding: try JSONEncoder.pretty.encode(project), as: UTF8.self)
         }
         if format == "md" {
             func escaped(_ text: String) -> String {

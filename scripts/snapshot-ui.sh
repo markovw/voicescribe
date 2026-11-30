@@ -3,6 +3,7 @@
 # Usage: zsh scripts/snapshot-ui.sh [output-dir] [app]
 # Needs Screen Recording permission for the terminal. Does not touch a running
 # VoiceScribe or the user's library: it starts its own process and stops only that.
+# The window opens off-screen without a Dock icon or focus, so it never covers other work.
 set -euo pipefail
 ROOT="${0:A:h:h}"
 OUT="${1:-$ROOT/work/ui-snapshots}"
@@ -25,8 +26,8 @@ segments = [{"id": str(uuid.uuid4()).upper(), "start": i * 6.0, "end": i * 6.0 +
              "speaker": sp, "needsReview": i == 4} for i, (sp, t) in enumerate(lines)]
 doc = {"id": str(uuid.uuid4()).upper(), "title": "weekly-sync", "sourcePath": source, "created": 786000000,
        "duration": 36.0, "segments": segments, "names": {"Speaker 1": "Anna", "Speaker 2": "Mark"},
-       "processingDuration": 79, "modelSummary": "Deepgram Nova-3 · Russian"}
-older = dict(doc, id=str(uuid.uuid4()).upper(), title="intro-call", created=785990000)
+       "processingDuration": 79, "modelSummary": "Deepgram Nova-3 · Russian", "settled": False}
+older = dict(doc, id=str(uuid.uuid4()).upper(), title="intro-call", created=785990000, settled=True)
 json.dump([doc, older], open(path, "w"))
 PY
 
@@ -41,8 +42,8 @@ print(w?[kCGWindowNumber as String] as? Int ?? "")' "$1"
 }
 
 capture() { # state appearance [width]
-  local state=$1 appearance=$2 width=${3:-1320} args=()
-  [[ $appearance == light ]] && args=(-NSRequiresAquaSystemAppearance YES)
+  local state=$1 appearance=$2 width=${3:-1320} args=(-sidebarSettledOpen YES)
+  [[ $appearance == light ]] && args+=(-NSRequiresAquaSystemAppearance YES)
   VOICESCRIBE_LIBRARY_DIR="$LIBRARY" VOICESCRIBE_UI_STATE="$state" VOICESCRIBE_UI_SOURCE="$SOURCE" VOICESCRIBE_UI_WIDTH="$width" \
     "$APP/Contents/MacOS/VoiceScribe" "${args[@]}" >/dev/null 2>&1 &
   local pid=$! id=""
@@ -54,6 +55,6 @@ capture() { # state appearance [width]
 }
 
 # Default size, then the minimum window width to catch clipped or overflowing controls.
-for state in empty setup document saved batch; do capture $state dark; done
+for state in empty setup document saved batch browse; do capture $state dark; done
 capture document light
-for state in setup document saved batch; do capture $state dark 1000; done
+for state in setup document saved batch browse; do capture $state dark 1000; done

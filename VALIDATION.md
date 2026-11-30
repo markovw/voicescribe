@@ -226,3 +226,16 @@ in the destination are skipped, failures are listed and do not stop the queue, S
 ends the batch. A compact queue list (done, current, waiting, failed) with an overall bar shows while it runs. Advanced → Automatic saving sets a remembered save folder (default:
 next to the source). `StudioTests` covers ordering, skipping, failures and the folder
 preference; UI snapshots checked. Unverified: a real multi-file Deepgram batch.
+
+### Done / Settled sidebar and browsing during a batch (2026-11-30)
+
+The sidebar no longer locks while a transcription runs. New transcripts land in Done
+(`settled: false`) until settled from the toolbar, the context menu or Settle All;
+Settled is a collapsible section and older libraries (no field) load as settled. The
+running job is pinned at the bottom (file, stage, batch position, Stop in its menu);
+opening another transcript keeps the queue running behind it without replacing the
+window, and the pinned row returns to the queue. The opaque footer fixes list rows
+showing through the privacy label. `StudioTests` and `RepositoryTests` cover
+browsing mid-batch, Done/Settled persistence and the legacy library; snapshots include
+the new `browse` state and now run off-screen without focus or a Dock icon.
+Unverified: a real long Deepgram batch while browsing and editing another transcript.

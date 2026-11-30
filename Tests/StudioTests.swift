@@ -53,7 +53,31 @@ private final class MemoryPreferences: PreferencesStoring {
     func cancel() { }
 }
 
+/// Finishes files only when the test releases them.
+@MainActor private final class GatedTranscription: TranscriptionServicing {
+    var onProgress: ((TranscriptionProgress) -> Void)?
+    var started = 0
+    var released = 0
+    func transcribe(_ request: TranscriptionRequest, previous: Transcript?) async throws -> Transcript {
+        started += 1
+        let turn = started
+        while released < turn { try await Task.sleep(nanoseconds: 5_000_000) }
+        return Transcript(title: request.source.lastPathComponent, sourcePath: request.source.path, duration: 1,
+            segments: [Utterance(start: 0, end: 1, text: "Hi", speaker: "Speaker 1", needsReview: false)])
+    }
+    func refreshProgress() { }
+    func cancel() { }
+}
+
 @main struct StudioTests {
+    @MainActor static func waitFor(_ condition: () -> Bool) async throws {
+        for _ in 0..<500 {
+            if condition() { return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        preconditionFailure("Condition was not met")
+    }
+
     @MainActor static func waitUntilIdle(_ studio: Studio) async throws {
         for _ in 0..<500 {
             if !studio.busy { return }
@@ -181,5 +205,43 @@ private final class MemoryPreferences: PreferencesStoring {
         batchStudio.saveFolder = nil
         assert(batchPreferences.value.saveFolder == nil)
         print("PASS: batch transcription, save folder, skipping and failures")
+
+        // Browsing during a batch: an opened transcript stays on screen while files
+        // finish behind it; results land in Done; the job can be shown again.
+        let browseRoot = root.appendingPathComponent("browse")
+        try FileManager.default.createDirectory(at: browseRoot, withIntermediateDirectories: true)
+        let first = browseRoot.appendingPathComponent("a.mov"), second = browseRoot.appendingPathComponent("b.mov")
+        for file in [first, second] { try Data().write(to: file) }
+        let browseRepository = MemoryRepository()
+        var old = Transcript(title: "old", sourcePath: "/tmp/old.wav", duration: 3,
+            segments: [Utterance(start: 0, end: 3, text: "Old", speaker: "Speaker 1", needsReview: false)])
+        old.settled = true
+        browseRepository.records = [old]
+        let gated = GatedTranscription()
+        let browse = Studio(repository: browseRepository, preferences: MemoryPreferences(), startTicker: false) { gated }
+        browse.saveFolder = saved
+        browse.open([first, second])
+        try await waitFor { gated.started == 1 }
+        assert(browse.isViewingJob && browse.source == first && browse.jobSource == first && browse.jobPosition == "1 / 2")
+        browse.open(old)
+        assert(browse.busy && !browse.isViewingJob && browse.document?.id == old.id)
+        gated.released = 1
+        try await waitFor { gated.started == 2 }
+        assert(browse.document?.id == old.id && browse.source?.path == old.sourcePath && browse.savedExportURL == nil)
+        assert(browse.history.count == 2 && browse.history[0].title == "a.mov" && browse.history[0].settled == false)
+        assert(browse.jobSource == second && browse.jobPosition == "2 / 2")
+        browse.showJob()
+        assert(browse.isViewingJob && browse.source == second && browse.document == nil)
+        gated.released = 2
+        try await waitFor { browse.batchSummary != nil }
+        assert(browse.document?.title == "b.mov" && browse.document?.settled == false)
+        assert(browseRepository.records.filter { !$0.isSettled }.count == 2)
+        browse.setSettled([browse.document!.id], true)
+        assert(browse.document?.isSettled == true && browseRepository.records.filter { !$0.isSettled }.count == 1)
+        browse.settleAll()
+        assert(browseRepository.records.allSatisfy(\.isSettled))
+        browse.setSettled([old.id], false)
+        assert(browse.history.first { $0.id == old.id }?.settled == false && browseRepository.records.filter { !$0.isSettled }.count == 1)
+        print("PASS: browsing during a batch, Done and Settled")
     }
 }

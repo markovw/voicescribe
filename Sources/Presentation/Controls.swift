@@ -17,7 +17,7 @@ struct TranscribeControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if s.busy { progress } else {
+            if s.isViewingJob { progress } else {
                 if let summary = s.batchSummary { batchNote(summary) }
                 if let failure = s.transcriptionFailure { failureNote(failure) }
                 pills
@@ -72,7 +72,7 @@ struct TranscribeControls: View {
                 .frame(maxWidth: compact ? .infinity : nil)
         }.pushButton(primary: s.document == nil, size: .large)
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(s.source == nil || (s.mode == .cloud && !s.hasCloudKey))
+            .disabled(s.busy || s.source == nil || (s.mode == .cloud && !s.hasCloudKey))
             .help(s.document == nil ? "Transcribe and identify speakers (⌘↩)" : "Create a new version with the current settings (⌘↩)")
     }
 
