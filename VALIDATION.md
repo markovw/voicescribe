@@ -1,5 +1,13 @@
 # Validation
 
+## Release 2.4.0, build 7
+
+Batch transcription with a remembered save folder, the queue view, and the Done /
+Settled sidebar with browsing during a run (details in the 2026-11-30 sections below).
+`zsh test.sh` passed with batch, browsing, Done/Settled and legacy-library regressions;
+UI snapshots checked off-screen. The user ran a 47-file Deepgram batch on the earlier
+batch build and checked the installed sidebar build.
+
 ## Release 2.3.0, build 6
 
 Automatic Deepgram language, persistent failure/stop note, quit confirmation during
