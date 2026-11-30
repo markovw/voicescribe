@@ -198,3 +198,13 @@ background so scrolled content no longer slides under the window controls.
 `CloudTests` and `StudioTests` cover the query, default and failure note; UI
 snapshots checked at 1000 and 1320 pt. Unverified: a real Deepgram run with
 Automatic, the quit prompt during a live run.
+
+### Smoother transcript scrolling and playback sync (2026-11-30)
+
+Playback position moved to a separate `PlaybackClock` fed by a 10 Hz AVPlayer time
+observer (was a 0.4 s timer), so ticks redraw only the player and follow logic.
+Transcript rows take plain values, skip redraws via `Equatable`, and open the speaker
+menu through AppKit instead of a SwiftUI `Menu` per row. Follow Playback animates only
+short steps and jumps straight to distant segments to avoid lazy-row overshoot.
+Tests and UI snapshots pass. Unverified: fast scrolling and Follow Playback on a
+long real transcript.
