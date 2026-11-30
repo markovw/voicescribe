@@ -32,7 +32,9 @@ import CoreText
             ContentView().environmentObject(studio).environmentObject(studio.clock)
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {
-                    NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
+                    // Snapshot runs stay in the background: no Dock icon, no focus change.
+                    if UISnapshotState.isActive { NSApp.setActivationPolicy(.accessory) }
+                    else { NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true) }
                     appDelegate.studio = studio
 UISnapshotState.apply(to: studio)
                 }

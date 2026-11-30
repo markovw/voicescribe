@@ -108,6 +108,21 @@ import UniformTypeIdentifiers
     /// Outcome of the last finished or stopped batch.
     @Published var batchSummary: String?
     private var batch = BatchProgress()
+    /// The file the running transcription works on; the window may show another transcript meanwhile.
+    @Published private(set) var jobSource: URL?
+    /// Set when another transcript is opened while a job runs, so the job stops updating the window.
+    @Published private(set) var leftJob = false
+    /// Transcript the running job refines; nil for a new file.
+    private var jobDocumentID: UUID?
+    private var jobAudioInfo = ""
+    private var jobModelInfo = ""
+    /// True while the window shows the running transcription.
+    var isViewingJob: Bool { busy && !leftJob }
+    /// "3 / 10" while a batch runs.
+    var jobPosition: String? {
+        guard let current = batchItems.firstIndex(where: { $0.state == .running }) else { return nil }
+        return "\(current + 1) / \(batchItems.count)"
+    }
     @Published var audioInfo = ""
     @Published var audioLayout = "automatic"
     @Published var sourceProgress = ""
@@ -238,6 +253,7 @@ import UniformTypeIdentifiers
         batchSummary = nil; error = nil; transcriptionFailure = nil
         queue = pending
         batchItems = pending.map { BatchItem(url: $0) }
+        leftJob = false
         runNextInBatch()
     }
 
@@ -247,19 +263,35 @@ import UniformTypeIdentifiers
         batch.index += 1
         setBatchState(.running, at: batch.index - 1)
         batchLabel = "File \(batch.index) of \(batch.total) · \(next.lastPathComponent)"
-        source = next; player?.pause(); player = AVPlayer(url: next)
-        document = nil; selected = nil; search = ""; filter = "All"; reviewOnly = false
-        audioInfo = ""; audioLayout = "automatic"; modelInfo = ""
-        transcribe(quickExport: true, inBatch: true)
+        // A transcript opened meanwhile stays on screen; the queue moves on behind it.
+        if !leftJob {
+            source = next; player?.pause(); player = AVPlayer(url: next)
+            document = nil; selected = nil; search = ""; filter = "All"; reviewOnly = false
+            audioInfo = ""; audioLayout = "automatic"; modelInfo = ""
+        }
+        transcribe(file: next, quickExport: true, inBatch: true)
     }
 
-    /// Fixed mid-batch state for UI snapshots only; runs nothing.
-    func showSnapshotBatch(_ files: [URL]) {
+    /// Returns the window to the running transcription.
+    func showJob() {
+        guard busy, let jobSource else { return }
+        leftJob = false
+        speakerRemovalUndo = nil; savedExportURL = nil
+        source = jobSource; player?.pause(); player = AVPlayer(url: jobSource)
+        document = jobDocumentID.flatMap { id in history.first { $0.id == id } }
+        selected = nil; search = ""; filter = "All"; reviewOnly = false
+        audioInfo = jobAudioInfo; modelInfo = jobModelInfo; audioLayout = "automatic"
+    }
+
+    /// Fixed mid-batch state for UI snapshots only; runs nothing. `browsing` opens
+    /// the newest transcript as if the user had left the queue.
+    func showSnapshotBatch(_ files: [URL], browsing: Bool = false) {
         batchItems = files.enumerated().map { i, url in
             BatchItem(url: url, state: i < 2 ? .saved : i == 2 ? .running : .waiting)
         }
-        if let current = batchItems.first(where: { $0.state == .running }) { load(current.url) }
+        if let current = batchItems.first(where: { $0.state == .running }) { load(current.url); jobSource = current.url }
         busy = true; stage = "Transcribing with Deepgram…"; processingFraction = 0.4
+        if browsing, let doc = history.first { open(doc) }
     }
 
     private func setBatchState(_ state: BatchItem.State, at index: Int) {
@@ -288,8 +320,10 @@ import UniformTypeIdentifiers
         audioInfo = ""; audioLayout = "automatic"; modelInfo = ""
         if quickExport { transcribe(quickExport: true) }
     }
+    /// Opens a saved transcript. While a job runs, the job keeps going in the
+    /// background unless this is the transcript it refines.
     func open(_ doc: Transcript) {
-        guard !busy else { return }
+        if busy { leftJob = doc.id != jobDocumentID }
         speakerRemovalUndo = nil
         savedExportURL = nil
         audioInfo = doc.audioLayout ?? ""; audioLayout = "automatic"
@@ -305,12 +339,29 @@ import UniformTypeIdentifiers
     func newDocument() { guard !busy else { return }; player?.pause(); player = nil; source = nil; document = nil; error = nil; transcriptionFailure = nil; audioInfo = ""; audioLayout = "automatic"; modelInfo = "" }
     func save() {
         guard let doc = document else { return }
+        store(doc)
+    }
+    private func store(_ doc: Transcript) {
         if let index = history.firstIndex(where: { $0.id == doc.id }) { history[index] = doc }
         else { history.insert(doc, at: 0) }
+        persistHistory()
+    }
+    private func persistHistory() {
         do {
             try repository.save(history)
         } catch { self.error = "Could not save changes: \(error.localizedDescription)" }
     }
+    /// Moves transcripts between Done and Settled.
+    func setSettled(_ ids: Set<UUID>, _ settled: Bool) {
+        var changed = false
+        for i in history.indices where ids.contains(history[i].id) && history[i].isSettled != settled {
+            history[i].settled = settled; changed = true
+        }
+        guard changed else { return }
+        if let id = document?.id, ids.contains(id) { document?.settled = settled }
+        persistHistory()
+    }
+    func settleAll() { setSettled(Set(history.filter { !$0.isSettled }.map(\.id)), true) }
     @discardableResult
     func clearLibrary() -> Bool {
         guard !busy, !history.isEmpty else { return false }
@@ -394,7 +445,7 @@ import UniformTypeIdentifiers
         doc.names["Speaker \(n)"] = "Speaker \(n)"; document = doc; save()
     }
     func removeSpeaker(_ speaker: String) {
-        guard !busy, var doc = document, !Transcript.isUnknown(speaker) else { return }
+        guard !isViewingJob, var doc = document, !Transcript.isUnknown(speaker) else { return }
         speakerRemovalUndo = doc
         doc.removeSpeaker(speaker)
         document = doc
@@ -455,32 +506,37 @@ import UniformTypeIdentifiers
         stage = progress.stage
         processingFraction = progress.fraction
         processingDetail = progress.detail
-        audioInfo = progress.audioInfo
-        modelInfo = progress.modelInfo
+        jobAudioInfo = progress.audioInfo
+        jobModelInfo = progress.modelInfo
+        if !leftJob { audioInfo = progress.audioInfo; modelInfo = progress.modelInfo }
         sourceProgress = progress.sourceProgress
     }
 
-    func transcribe(quickExport: Bool = false, inBatch: Bool = false) {
-        guard let source, !busy else { return }
-        speakerRemovalUndo = nil
-        savedExportURL = nil
-        let previous = document
+    /// Transcribes `file`, or the open source. A batch passes each file and keeps
+    /// going while the window shows another transcript.
+    func transcribe(file: URL? = nil, quickExport: Bool = false, inBatch: Bool = false) {
+        guard let source = file ?? source, !busy else { return }
+        if !inBatch { leftJob = false }
+        if !leftJob { speakerRemovalUndo = nil; savedExportURL = nil }
+        let previous = inBatch ? nil : document
         let request = TranscriptionRequest(source: source, speakerCount: count, mode: mode,
             model: recognitionModel, voiceModel: voiceModel, vocabulary: vocabulary,
-            audioLayout: audioLayout, oneSpeakerPerSource: oneSpeakerPerSource, cloudLanguage: cloudLanguage)
+            audioLayout: inBatch ? "automatic" : audioLayout, oneSpeakerPerSource: oneSpeakerPerSource, cloudLanguage: cloudLanguage)
         let outputFormat = quickFormat
         let outputFolder = saveFolder
         let name = source.lastPathComponent
         let service = makeTranscriptionService()
         service.onProgress = { [weak self] progress in self?.apply(progress) }
         transcriptionService = service
+        jobSource = source; jobDocumentID = previous?.id
+        jobAudioInfo = ""; jobModelInfo = ""
         busy = true
         error = nil
         transcriptionFailure = nil
         stage = "Preparing audio…"
         processingFraction = nil
         processingDetail = ""
-        player?.pause()
+        if !leftJob { player?.pause() }
         task = Task {
             var outcome = BatchOutcome.failed
             do {
@@ -495,16 +551,22 @@ import UniformTypeIdentifiers
             do {
                 let refined = try await service.transcribe(request, previous: previous)
                 try Task.checkCancellation()
-                document = refined
-                selected = nil
-                filter = "All"
-                reviewOnly = false
-                save()
+                // New results wait in Done until the user settles them.
+                var fresh = refined
+                fresh.settled = false
+                store(fresh)
+                if !leftJob {
+                    document = fresh
+                    selected = nil
+                    filter = "All"
+                    reviewOnly = false
+                }
                 stage = refined.segments.isEmpty ? "No speech detected" : "Transcript ready"
                 if quickExport {
                     stage = "Saving transcript…"
                     do {
-                        savedExportURL = try refined.writeTranscript(format: outputFormat, to: outputFolder)
+                        let saved = try refined.writeTranscript(format: outputFormat, to: outputFolder)
+                        if !leftJob { savedExportURL = saved }
                         stage = "Transcript saved"
                         outcome = .saved
                     } catch {

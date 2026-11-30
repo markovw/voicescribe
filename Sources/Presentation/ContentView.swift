@@ -60,6 +60,7 @@ struct ContentView: View {
     @StateObject private var playbackInteraction = PlaybackInteraction()
     @StateObject private var ui = ViewState()
     @StateObject private var pasteMonitor = MediaPasteMonitor()
+    @AppStorage("sidebarSettledOpen") private var settledOpen = false
 
     var body: some View {
         NavigationSplitView {
@@ -102,47 +103,59 @@ struct ContentView: View {
 
     // MARK: Sidebar
 
+    /// Done holds fresh transcripts until they are settled; Settled is the
+    /// collapsible library. The running job is pinned below both.
     var sidebar: some View {
-        List(selection: Binding<UUID?>(
-            get: { s.document?.id },
+        let done = s.history.filter { !$0.isSettled }
+        let settled = s.history.filter(\.isSettled)
+        return List(selection: Binding<UUID?>(
+            get: { s.isViewingJob ? nil : s.document?.id },
             set: { id in if let id, let doc = s.history.first(where: { $0.id == id }) { s.open(doc) } })) {
-            Section {
-                ForEach(s.history) { doc in
-                    LibraryRow(doc: doc).tag(doc.id)
-                        .contextMenu {
-                            Button("Show Recording in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: doc.sourcePath)])
-                            }
-                            Divider()
-                            Button("Clear Library…", role: .destructive) { ui.showClearLibrary = true }.disabled(s.busy)
-                        }
+            if !done.isEmpty {
+                Section {
+                    ForEach(done) { doc in libraryRow(doc) }
+                } header: {
+                    HStack {
+                        Text("Done")
+                        Spacer()
+                        Button("Settle All") { s.settleAll() }.buttonStyle(.borderless).font(uiFont(11))
+                            .help("Move every transcript in Done to Settled")
+                    }.padding(.trailing, 8)
                 }
-            } header: {
-                HStack {
-                    Text("Recent")
-                    Spacer()
-                    if !s.history.isEmpty {
+            }
+            if !settled.isEmpty {
+                Section(isExpanded: $settledOpen) {
+                    ForEach(settled) { doc in libraryRow(doc) }
+                } header: {
+                    HStack {
+                        Text("Settled")
+                        Text("\(settled.count)").monospacedDigit().foregroundStyle(muted)
+                        Spacer()
                         Button { ui.showClearLibrary = true } label: { Image(systemName: "trash") }
                             .buttonStyle(.borderless).disabled(s.busy)
                             .help("Clear library").accessibilityLabel("Clear library")
-                    }
-                }.padding(.trailing, 8)
+                    }.padding(.trailing, 8)
+                }
             }
         }
         .listStyle(.sidebar)
-        .disabled(s.busy)
         .overlay {
-            if s.history.isEmpty {
+            if s.history.isEmpty && !s.busy {
                 Text("Transcripts you create appear here.").font(uiFont(12)).foregroundStyle(muted)
                     .multilineTextAlignment(.center).padding(24)
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Label(s.mode == .cloud ? "Audio is sent to Deepgram" : "Processed on this Mac",
-                  systemImage: s.mode == .cloud ? "cloud" : "lock")
-                .font(uiFont(11)).foregroundStyle(muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.vertical, 10)
+            // Opaque, so list rows never show through the pinned footer.
+            VStack(alignment: .leading, spacing: 0) {
+                Divider()
+                if s.busy, let file = s.jobSource { jobPanel(file) }
+                Label(s.mode == .cloud ? "Audio is sent to Deepgram" : "Processed on this Mac",
+                      systemImage: s.mode == .cloud ? "cloud" : "lock")
+                    .font(uiFont(11)).foregroundStyle(muted)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+            }.background(.bar)
         }
         .toolbar {
             ToolbarItem {
@@ -150,6 +163,58 @@ struct ContentView: View {
                     .disabled(s.busy).help("New transcription (⌘N)")
             }
         }
+    }
+
+    func libraryRow(_ doc: Transcript) -> some View {
+        LibraryRow(doc: doc).tag(doc.id)
+            .contextMenu {
+                if doc.isSettled {
+                    Button("Move to Done") { s.setSettled([doc.id], false) }
+                } else {
+                    Button("Settle") { s.setSettled([doc.id], true) }
+                }
+                Button("Show Recording in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: doc.sourcePath)])
+                }
+                Divider()
+                Button("Clear Library…", role: .destructive) { ui.showClearLibrary = true }.disabled(s.busy)
+            }
+    }
+
+    /// The running transcription, pinned above the footer. The row returns to it.
+    func jobPanel(_ file: URL) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { ui.jobOpen.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text("Transcribing").font(uiFont(11, weight: .semibold)).foregroundStyle(muted)
+                    Spacer(minLength: 8)
+                    if let position = s.jobPosition {
+                        Text(position).font(uiFont(11).monospacedDigit()).foregroundStyle(muted)
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(muted)
+                        .rotationEffect(.degrees(ui.jobOpen ? 0 : -90))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityValue(ui.jobOpen ? "Expanded" : "Collapsed")
+            if ui.jobOpen {
+                Button { s.showJob() } label: {
+                    HStack(alignment: .center, spacing: 10) {
+                        ProgressView().controlSize(.small)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(file.deletingPathExtension().lastPathComponent).font(uiFont(13, weight: .medium))
+                                .lineLimit(1).truncationMode(.middle)
+                            Text(s.stage).font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                    }.padding(.horizontal, 10).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(s.isViewingJob ? hover : soft, in: rounded(Radius.row))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .help(s.isViewingJob ? file.lastPathComponent : "Show the running transcription")
+                    .contextMenu { Button("Stop") { s.cancel() } }
+            }
+        }.padding(.horizontal, 10).padding(.top, 10)
     }
 
     // MARK: Detail
@@ -166,6 +231,10 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if let doc = s.document {
+                        if !doc.isSettled && !s.isViewingJob {
+                            Button { s.setSettled([doc.id], true) } label: { Label("Settle", systemImage: "checkmark.circle") }
+                                .help("Move this transcript from Done to Settled")
+                        }
                         Button {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString((try? doc.exported("txt")) ?? "", forType: .string)
@@ -285,7 +354,7 @@ struct ContentView: View {
                                                          set: { s.rename(speaker, $0) }))
                             .textFieldStyle(.plain).help("Speaker name")
                         Button { s.removeSpeaker(speaker) } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.borderless).foregroundStyle(muted).disabled(s.busy)
+                            .buttonStyle(.borderless).foregroundStyle(muted).disabled(s.isViewingJob)
                             .accessibilityLabel("Remove \(s.document?.name(speaker) ?? speaker)")
                             .help("Remove speaker. Their segments become Unknown speaker and need review.")
                     }
@@ -303,7 +372,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder var detailsCard: some View {
-        let elapsed = s.busy ? nil : s.document?.processingTimeLabel
+        let elapsed = s.isViewingJob ? nil : s.document?.processingTimeLabel
         let warnings = s.document?.coverageWarnings ?? []
         if elapsed != nil || !s.audioInfo.isEmpty || !s.modelInfo.isEmpty {
             VStack(alignment: .leading, spacing: 0) {

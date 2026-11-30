@@ -16,6 +16,14 @@ import Foundation
         assert(loaded[0].title == "meeting-transcribed")
         assert(loaded[0].segments[0].text == transcript.segments[0].text)
         assert(loaded[0].names == transcript.names && loaded[0].reviewCount == 1)
+        assert(loaded[0].settled == nil && loaded[0].isSettled)
+        var fresh = transcript
+        fresh.settled = false
+        try repository.save([fresh])
+        let reloaded = try repository.load()
+        assert(reloaded[0].settled == false)
+        let project = try fresh.exported("json")
+        assert(!project.contains("settled"))
         let historyURL = folder.appendingPathComponent("history.json")
         let before = try Data(contentsOf: historyURL)
         // A failed directory creation must not replace the existing history.
@@ -55,6 +63,6 @@ import Foundation
         assert(restored.quickExport && restored.quickFormat == "srt")
         defaults.set("exe", forKey: "quickExportFormat")
         assert(preferences.load().quickFormat == "md")
-        print("PASS: legacy library, atomic persistence, read failures, preference compatibility and isolation")
+        print("PASS: legacy library, Done/Settled state, atomic persistence, read failures, preference compatibility and isolation")
     }
 }
