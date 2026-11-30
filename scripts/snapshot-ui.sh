@@ -44,14 +44,20 @@ print(w?[kCGWindowNumber as String] as? Int ?? "")' "$1"
 capture() { # state appearance [width]
   local state=$1 appearance=$2 width=${3:-1320} args=(-sidebarSettledOpen YES)
   [[ $appearance == light ]] && args+=(-NSRequiresAquaSystemAppearance YES)
-  VOICESCRIBE_LIBRARY_DIR="$LIBRARY" VOICESCRIBE_UI_STATE="$state" VOICESCRIBE_UI_SOURCE="$SOURCE" VOICESCRIBE_UI_WIDTH="$width" \
-    "$APP/Contents/MacOS/VoiceScribe" "${args[@]}" >/dev/null 2>&1 &
-  local pid=$! id=""
+  # `open -g -n` starts a separate instance without activating it, so focus stays put.
+  local before=" $(pgrep -x VoiceScribe | tr '\n' ' ') " pid="" id=""
+  open -g -n --env VOICESCRIBE_LIBRARY_DIR="$LIBRARY" --env VOICESCRIBE_UI_STATE="$state" \
+    --env VOICESCRIBE_UI_SOURCE="$SOURCE" --env VOICESCRIBE_UI_WIDTH="$width" "${APP:A}" --args "${args[@]}"
+  for _ in {1..30}; do
+    for p in $(pgrep -x VoiceScribe); do [[ $before == *" $p "* ]] || pid=$p; done
+    [[ -n $pid ]] && break; sleep 0.2
+  done
+  [[ -n $pid ]] || { echo "Could not start $state ($appearance)" >&2; return; }
   for _ in {1..30}; do id=$(window_id $pid); [[ -n $id ]] && break; sleep 0.3; done
   sleep 1.5
   if [[ -n $id ]]; then screencapture -x -o -l"$id" "$OUT/$state-$appearance-$width.png"; echo "$OUT/$state-$appearance-$width.png"
   else echo "No window for $state ($appearance)" >&2; fi
-  kill $pid 2>/dev/null; wait $pid 2>/dev/null || true
+  kill $pid 2>/dev/null; while kill -0 $pid 2>/dev/null; do sleep 0.1; done
 }
 
 # Default size, then the minimum window width to catch clipped or overflowing controls.
