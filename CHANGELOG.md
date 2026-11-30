@@ -1,5 +1,14 @@
 # Changelog
 
+## 2.4.0
+
+- Transcribe several files or a whole folder at once: each file is saved automatically, already transcribed files are skipped, and failures do not stop the queue.
+- Automatic saves can go to a remembered folder (Advanced → Automatic saving).
+- The sidebar stays usable during a transcription: scroll it and open finished transcripts while the queue keeps running.
+- New transcripts land in Done until you settle them (toolbar, context menu or Settle All); Settled is pinned at the bottom and expands in place.
+- The running transcription is pinned in the sidebar with its file, stage and queue position; click it to return to the queue.
+- The privacy note at the bottom of the sidebar no longer overlaps the list.
+
 ## 2.3.0
 
 - Deepgram language picker has Automatic (now the default): the cloud detects the recording's language.
