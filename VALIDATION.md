@@ -223,6 +223,6 @@ Choose Files and drop accept several files or a folder (top-level media, Finder 
 order). Each file is transcribed in turn with the current engine and saved
 automatically as `<name>-transcribed.<format>`; files whose transcript already exists
 in the destination are skipped, failures are listed and do not stop the queue, Stop
-ends the batch. Advanced → Automatic saving sets a remembered save folder (default:
+ends the batch. A compact queue list (done, current, waiting, failed) with an overall bar shows while it runs. Advanced → Automatic saving sets a remembered save folder (default:
 next to the source). `StudioTests` covers ordering, skipping, failures and the folder
 preference; UI snapshots checked. Unverified: a real multi-file Deepgram batch.

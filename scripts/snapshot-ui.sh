@@ -54,6 +54,6 @@ capture() { # state appearance [width]
 }
 
 # Default size, then the minimum window width to catch clipped or overflowing controls.
-for state in empty setup document saved; do capture $state dark; done
+for state in empty setup document saved batch; do capture $state dark; done
 capture document light
-for state in setup document saved; do capture $state dark 1000; done
+for state in setup document saved batch; do capture $state dark 1000; done

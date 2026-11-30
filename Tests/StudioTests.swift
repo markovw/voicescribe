@@ -176,7 +176,7 @@ private final class MemoryPreferences: PreferencesStoring {
         assert(kept == "old")
         let summary = batchStudio.batchSummary ?? ""
         assert(summary.contains("Saved 2 of 4") && summary.contains("1 already transcribed") && summary.contains("bad-3.mov"), summary)
-        assert(!batchStudio.busy && batchStudio.queue.isEmpty && batchStudio.batchLabel.isEmpty)
+        assert(!batchStudio.busy && batchStudio.queue.isEmpty && batchStudio.batchLabel.isEmpty && batchStudio.batchItems.isEmpty)
         assert(batchStudio.history.count == 2)
         batchStudio.saveFolder = nil
         assert(batchPreferences.value.saveFolder == nil)

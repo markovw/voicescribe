@@ -103,6 +103,8 @@ import UniformTypeIdentifiers
     @Published private(set) var queue: [URL] = []
     /// "File 3 of 10 · lesson.mov" while a batch runs.
     @Published private(set) var batchLabel = ""
+    /// Every file of the running batch with its state, for the queue list.
+    @Published private(set) var batchItems: [BatchItem] = []
     /// Outcome of the last finished or stopped batch.
     @Published var batchSummary: String?
     private var batch = BatchProgress()
@@ -235,6 +237,7 @@ import UniformTypeIdentifiers
         batch = BatchProgress(total: pending.count, skipped: files.count - pending.count)
         batchSummary = nil; error = nil; transcriptionFailure = nil
         queue = pending
+        batchItems = pending.map { BatchItem(url: $0) }
         runNextInBatch()
     }
 
@@ -242,6 +245,7 @@ import UniformTypeIdentifiers
         guard !queue.isEmpty else { finishBatch(stopped: false); return }
         let next = queue.removeFirst()
         batch.index += 1
+        setBatchState(.running, at: batch.index - 1)
         batchLabel = "File \(batch.index) of \(batch.total) · \(next.lastPathComponent)"
         source = next; player?.pause(); player = AVPlayer(url: next)
         document = nil; selected = nil; search = ""; filter = "All"; reviewOnly = false
@@ -249,9 +253,23 @@ import UniformTypeIdentifiers
         transcribe(quickExport: true, inBatch: true)
     }
 
+    /// Fixed mid-batch state for UI snapshots only; runs nothing.
+    func showSnapshotBatch(_ files: [URL]) {
+        batchItems = files.enumerated().map { i, url in
+            BatchItem(url: url, state: i < 2 ? .saved : i == 2 ? .running : .waiting)
+        }
+        if let current = batchItems.first(where: { $0.state == .running }) { load(current.url) }
+        busy = true; stage = "Transcribing with Deepgram…"; processingFraction = 0.4
+    }
+
+    private func setBatchState(_ state: BatchItem.State, at index: Int) {
+        guard batchItems.indices.contains(index) else { return }
+        batchItems[index].state = state
+    }
+
     private func finishBatch(stopped: Bool) {
         let remaining = queue.count
-        queue = []; batchLabel = ""
+        queue = []; batchLabel = ""; batchItems = []
         var parts = ["Saved \(batch.saved) of \(batch.total + batch.skipped)"]
         if batch.skipped > 0 { parts.append("\(batch.skipped) already transcribed") }
         if !batch.failed.isEmpty { parts.append("\(batch.failed.count) failed: \(batch.failed.joined(separator: ", "))") }
@@ -510,6 +528,7 @@ import UniformTypeIdentifiers
             case .failed: batch.failed.append(name)
             case .stopped: break
             }
+            setBatchState(outcome == .saved ? .saved : outcome == .failed ? .failed : .waiting, at: batch.index - 1)
             if outcome == .stopped || batch.stopping { finishBatch(stopped: true) }
             else { runNextInBatch() }
         }
@@ -530,6 +549,13 @@ import UniformTypeIdentifiers
 
 
 private enum BatchOutcome { case saved, failed, stopped }
+
+struct BatchItem: Identifiable, Equatable {
+    enum State { case waiting, running, saved, failed }
+    let url: URL
+    var state = State.waiting
+    var id: URL { url }
+}
 
 private struct BatchProgress {
     var total = 0

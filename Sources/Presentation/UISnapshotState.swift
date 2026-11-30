@@ -23,6 +23,10 @@ import AppKit
             if state == "saved" {
                 s.savedExportURL = URL(fileURLWithPath: doc.sourcePath).deletingPathExtension().appendingPathExtension("md")
             }
+        case "batch":
+            guard let source = env["VOICESCRIBE_UI_SOURCE"] else { return }
+            let folder = URL(fileURLWithPath: source).deletingLastPathComponent()
+            s.showSnapshotBatch((1...8).map { i in i == 3 ? URL(fileURLWithPath: source) : folder.appendingPathComponent(String(format: "english-%02d.mov", i)) })
         default: break
         }
     }
