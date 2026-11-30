@@ -9,7 +9,7 @@ struct TranscriptionRequest {
     let vocabulary: String
     let audioLayout: String
     let oneSpeakerPerSource: Bool
-    var cloudLanguage: CloudLanguage = .english
+    var cloudLanguage: CloudLanguage = .automatic
 }
 
 struct TranscriptionProgress {

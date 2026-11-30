@@ -1,5 +1,13 @@
 # Validation
 
+## Release 2.3.0, build 6
+
+Automatic Deepgram language, persistent failure/stop note, quit confirmation during
+a run, solid toolbar, and transcript scrolling/playback sync performance (details in
+the 2026-11-30 sections below). `zsh test.sh` passed with new query, preference and
+failure-note regressions; UI snapshots checked. The user checked the installed build
+and confirmed scrolling is smoother.
+
 ## Release 2.2.1, build 5
 
 Fixes the segment highlight after clicking a segment: playback sync ignores the
@@ -187,3 +195,24 @@ Text fields (search, API key) keep normal paste; paste is ignored while transcri
 or with the Clear library dialog open. `DropTests` covers picking the first media
 file from the pasteboard and ignoring non-media files and plain text.
 Unverified: manual Cmd+V check in the installed app.
+
+### Automatic cloud language, visible failures, solid toolbar (2026-11-30)
+
+Deepgram's language picker gains Automatic (default, `detect_language=true`); the
+stored language key is versioned so earlier fixed choices reset to Automatic.
+A failed or stopped run now leaves a note in the transcribe card until the next
+action, quitting during a run asks for confirmation, and the toolbar keeps a solid
+background so scrolled content no longer slides under the window controls.
+`CloudTests` and `StudioTests` cover the query, default and failure note; UI
+snapshots checked at 1000 and 1320 pt. Unverified: a real Deepgram run with
+Automatic, the quit prompt during a live run.
+
+### Smoother transcript scrolling and playback sync (2026-11-30)
+
+Playback position moved to a separate `PlaybackClock` fed by a 10 Hz AVPlayer time
+observer (was a 0.4 s timer), so ticks redraw only the player and follow logic.
+Transcript rows take plain values, skip redraws via `Equatable`, and open the speaker
+menu through AppKit instead of a SwiftUI `Menu` per row. Follow Playback animates only
+short steps and jumps straight to distant segments to avoid lazy-row overshoot.
+Tests and UI snapshots pass. Unverified: fast scrolling and Follow Playback on a
+long real transcript.

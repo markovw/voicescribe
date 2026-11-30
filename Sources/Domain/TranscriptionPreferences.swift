@@ -9,7 +9,7 @@ struct TranscriptionPreferences {
     /// Applies only to files with several audio tracks.
     var oneSpeakerPerSource = true
     var vocabulary = ""
-    var cloudLanguage = CloudLanguage.english
+    var cloudLanguage = CloudLanguage.automatic
     /// Transcribe new files right away and save the result next to the source.
     var quickExport = false
     var quickFormat = "md"

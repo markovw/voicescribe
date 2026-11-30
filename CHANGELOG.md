@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.3.0
+
+- Deepgram language picker has Automatic (now the default): the cloud detects the recording's language.
+- A failed or stopped transcription leaves a note in the transcribe card saying nothing was saved, instead of disappearing silently.
+- Quitting during a transcription asks for confirmation.
+- The toolbar keeps a solid background, so scrolled content no longer slides under the window controls.
+- Faster, smoother transcript scrolling on long recordings; the highlighted segment follows the video more closely and Follow Playback no longer overshoots.
+
 ## 2.2.1
 
 - Clicking a segment highlights that segment right away; the highlight no longer jumps back or lands on the segment above while the video seeks.
