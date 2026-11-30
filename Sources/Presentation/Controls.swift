@@ -114,10 +114,7 @@ struct TranscribeControls: View {
 
     var progress: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !s.batchLabel.isEmpty {
-                Text(s.batchLabel).font(uiFont(11, weight: .medium)).foregroundStyle(muted)
-                    .lineLimit(1).truncationMode(.middle)
-            }
+            if !s.batchItems.isEmpty { BatchQueue(items: s.batchItems) }
             HStack(spacing: 10) {
                 Text(s.stage).font(uiFont(13, weight: .medium)).lineLimit(2)
                 Spacer(minLength: 8)
@@ -130,6 +127,59 @@ struct TranscribeControls: View {
                 Text(detail).font(uiFont(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Compact queue: overall count and bar, then one quiet row per file with the
+/// current one highlighted. Long batches scroll and keep the current file in view.
+struct BatchQueue: View {
+    let items: [BatchItem]
+
+    var body: some View {
+        let finished = items.filter { $0.state == .saved || $0.state == .failed }.count
+        let current = items.firstIndex { $0.state == .running }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Queue").font(uiFont(11, weight: .semibold)).foregroundStyle(muted)
+                Spacer()
+                Text("\((current ?? finished) + (current == nil ? 0 : 1)) of \(items.count)")
+                    .font(uiFont(11).monospacedDigit()).foregroundStyle(muted)
+            }
+            ProgressView(value: Double(finished), total: Double(max(1, items.count)))
+                .progressViewStyle(.linear).controlSize(.mini).tint(muted)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(items) { item in row(item).id(item.id) }
+                    }
+                }.frame(maxHeight: min(CGFloat(items.count) * 19, 114))
+                    .onAppear { scroll(proxy, current) }
+                    .onChange(of: current) { _, index in scroll(proxy, index) }
+            }
+        }.padding(.bottom, 4)
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy, _ index: Int?) {
+        guard let index else { return }
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(items[index].id, anchor: .center) }
+    }
+
+    private func row(_ item: BatchItem) -> some View {
+        HStack(spacing: 6) {
+            Group {
+                switch item.state {
+                case .waiting: Image(systemName: "circle").foregroundStyle(muted.opacity(0.6))
+                case .running: Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(accent)
+                case .saved: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: .systemGreen))
+                case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(warning)
+                }
+            }.font(.system(size: 10)).frame(width: 12)
+            Text(item.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                .font(uiFont(11, weight: item.state == .running ? .semibold : .regular))
+                .foregroundStyle(item.state == .running ? Color.primary : muted)
+        }.frame(height: 16)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(item.url.lastPathComponent), \(String(describing: item.state))")
     }
 }
 
