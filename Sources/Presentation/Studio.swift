@@ -3,18 +3,41 @@ import AppKit
 import AVKit
 import UniformTypeIdentifiers
 
+/// Playback position changes many times a second. Keeping it out of Studio means a
+/// tick redraws only the player and the follow logic, not the whole transcript.
+@MainActor final class PlaybackClock: ObservableObject {
+    @Published var time = 0.0
+    @Published var isPlaying = false
+    @Published var duration = 0.0
+}
+
 @MainActor final class Studio: ObservableObject {
     @Published var history: [Transcript] = []
     @Published var document: Transcript?
     @Published var source: URL?
     @Published var player: AVPlayer? {
         didSet {
+            if let timeObserver { oldValue?.removeTimeObserver(timeObserver) }
+            timeObserver = nil
             player?.volume = playbackVolume
             currentTime = 0; playbackDuration = 0; isPlaying = false
+            guard startsTicker, let player else { return }
+            // 10 Hz keeps the highlighted segment within a frame or two of the audio.
+            timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
+                MainActor.assumeIsolated { self?.playbackTicked(time.seconds) }
+            }
         }
     }
-    @Published var isPlaying = false
-    @Published var playbackDuration = 0.0
+    let clock = PlaybackClock()
+    private var timeObserver: Any?
+    var isPlaying: Bool {
+        get { clock.isPlaying }
+        set { if clock.isPlaying != newValue { clock.isPlaying = newValue } }
+    }
+    var playbackDuration: Double {
+        get { clock.duration }
+        set { if clock.duration != newValue { clock.duration = newValue } }
+    }
     @Published var playbackVolume: Float = 1 {
         didSet { player?.volume = playbackVolume }
     }
@@ -27,6 +50,8 @@ import UniformTypeIdentifiers
     @Published var processingFraction: Double?
     @Published var processingDetail = ""
     @Published var error: String?
+    /// Why the last run produced nothing; stays in the controls until the next action.
+    @Published var transcriptionFailure: String?
     @Published var count = 0 {
         didSet { persistPreferences() }
     }
@@ -48,7 +73,7 @@ import UniformTypeIdentifiers
     @Published var vocabulary = "" {
         didSet { persistPreferences() }
     }
-    @Published var cloudLanguage: CloudLanguage = .english {
+    @Published var cloudLanguage: CloudLanguage = .automatic {
         didSet { persistPreferences() }
     }
     @Published private(set) var hasCloudKey = false
@@ -77,7 +102,10 @@ import UniformTypeIdentifiers
     @Published var filter = "All"
     @Published var reviewOnly = false
     @Published var selected: UUID?
-    @Published var currentTime = 0.0
+    var currentTime: Double {
+        get { clock.time }
+        set { if clock.time != newValue { clock.time = newValue } }
+    }
     @Published var showExport = false
     @Published private(set) var speakerRemovalUndo: Transcript?
     private var transcriptionService: (any TranscriptionServicing)?
@@ -87,6 +115,7 @@ import UniformTypeIdentifiers
     /// lands, so playback sync must not overwrite the requested time meanwhile.
     private var pendingSeeks = 0
     private var isRestoringPreferences = true
+    private let startsTicker: Bool
     private let repository: any TranscriptRepository
     private let preferences: any PreferencesStoring
     private let credentials: (any CredentialStoring)?
@@ -101,6 +130,7 @@ import UniformTypeIdentifiers
         self.preferences = preferences
         self.credentials = credentials
         self.makeTranscriptionService = makeTranscriptionService
+        self.startsTicker = startTicker
         let settings = preferences.load()
         mode = settings.mode
         fastModel = settings.fastModel
@@ -120,12 +150,6 @@ import UniformTypeIdentifiers
         ticker = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
-                let rawTime = self.player?.currentTime().seconds ?? 0
-                let time = rawTime.isFinite ? rawTime : 0
-                if self.pendingSeeks == 0, abs(self.currentTime - time) > 0.001 {
-                    self.currentTime = time
-                    self.syncSelection(to: time)
-                }
                 let playing = self.player?.timeControlStatus == .playing
                 if self.isPlaying != playing { self.isPlaying = playing }
                 let rawDuration = self.player?.currentItem?.duration.seconds ?? 0
@@ -136,6 +160,13 @@ import UniformTypeIdentifiers
         }
     }
     deinit { ticker?.invalidate() }
+
+    private func playbackTicked(_ rawTime: Double) {
+        let time = rawTime.isFinite ? rawTime : 0
+        guard pendingSeeks == 0, abs(currentTime - time) > 0.001 else { return }
+        currentTime = time
+        syncSelection(to: time)
+    }
 
     func choose() {
         let p = NSOpenPanel(); p.allowedContentTypes = [.movie, .audio]
@@ -148,7 +179,7 @@ import UniformTypeIdentifiers
         guard !busy else { return }
         speakerRemovalUndo = nil
         source = url; player?.pause(); player = AVPlayer(url: url)
-        document = nil; selected = nil; error = nil; search = ""; filter = "All"; reviewOnly = false
+        document = nil; selected = nil; error = nil; transcriptionFailure = nil; search = ""; filter = "All"; reviewOnly = false
         savedExportURL = nil
         audioInfo = ""; audioLayout = "automatic"; modelInfo = ""
         if quickExport { transcribe(quickExport: true) }
@@ -160,14 +191,14 @@ import UniformTypeIdentifiers
         audioInfo = doc.audioLayout ?? ""; audioLayout = "automatic"
         modelInfo = doc.modelSummary ?? ""
         let sourceURL = URL(fileURLWithPath: doc.sourcePath)
-        document = doc; source = sourceURL
+        document = doc; source = sourceURL; transcriptionFailure = nil
         player?.pause(); player = AVPlayer(url: sourceURL); selected = nil; filter = "All"; search = ""
         reviewOnly = false
         if !FileManager.default.fileExists(atPath: doc.sourcePath) {
             error = "Source file is unavailable. You can edit and export the transcript. Restore the file to play it: \(doc.sourcePath)"
         } else { error = nil }
     }
-    func newDocument() { guard !busy else { return }; player?.pause(); player = nil; source = nil; document = nil; error = nil; audioInfo = ""; audioLayout = "automatic"; modelInfo = "" }
+    func newDocument() { guard !busy else { return }; player?.pause(); player = nil; source = nil; document = nil; error = nil; transcriptionFailure = nil; audioInfo = ""; audioLayout = "automatic"; modelInfo = "" }
     func save() {
         guard let doc = document else { return }
         if let index = history.firstIndex(where: { $0.id == doc.id }) { history[index] = doc }
@@ -338,6 +369,7 @@ import UniformTypeIdentifiers
         transcriptionService = service
         busy = true
         error = nil
+        transcriptionFailure = nil
         stage = "Preparing audio…"
         processingFraction = nil
         processingDetail = ""
@@ -372,9 +404,10 @@ import UniformTypeIdentifiers
                 }
             } catch is CancellationError {
                 stage = "Processing stopped"
+                transcriptionFailure = "Transcription stopped. Nothing was saved."
             } catch {
-                self.error = error.localizedDescription
                 stage = "Could not process this file"
+                transcriptionFailure = "Transcription failed. Nothing was saved. \(error.localizedDescription)"
             }
         }
     }

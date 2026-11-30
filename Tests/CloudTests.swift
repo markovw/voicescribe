@@ -99,6 +99,8 @@ private func request(_ mode: TranscriptionMode, vocabulary: String = "", perTrac
         assert(!query.contains("secret"))
         assert(urlRequest.httpMethod == "POST" && urlRequest.value(forHTTPHeaderField: "Authorization") == "Token secret")
         assert(urlRequest.value(forHTTPHeaderField: "Content-Type") == "audio/mp4")
+        let auto = DeepgramClient.makeRequest(apiKey: "k", options: DeepgramOptions(language: .automatic, diarize: true, keyterms: [])).url!.query!
+        assert(auto.contains("detect_language=true") && !auto.contains("language=auto"), auto)
         assert(!DeepgramOptions(language: .multilingual, diarize: false, keyterms: []).queryItems.contains { $0.name == "keyterm" })
 
         // Response: trimmed text, empty utterances dropped, offsets, speakers from 1.
@@ -283,9 +285,10 @@ private func request(_ mode: TranscriptionMode, vocabulary: String = "", perTrac
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let stored = UserDefaultsPreferences(defaults: defaults)
-        assert(stored.load().cloudLanguage == .english)
+        assert(stored.load().cloudLanguage == .automatic)
         defaults.set("ru", forKey: "cloudLanguage")
-        assert(stored.load().cloudLanguage == .english, "Legacy Russian default must not survive the English default")
+        defaults.set("ru", forKey: "deepgramLanguage")
+        assert(stored.load().cloudLanguage == .automatic, "Earlier fixed-language choices must not survive the Automatic default")
         // One speaker per track is on for a fresh install; an explicit choice persists.
         assert(stored.load().oneSpeakerPerSource)
         var off = TranscriptionPreferences(); off.oneSpeakerPerSource = false

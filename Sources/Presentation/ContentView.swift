@@ -41,6 +41,20 @@ private struct ManualTranscriptScroll: NSViewRepresentable {
     }
 }
 
+/// Keeps scrolled content from showing through the title bar and under the window controls.
+private struct SolidToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.scrollEdgeEffectStyle(.hard, for: .top)
+                .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        } else if #available(macOS 15, *) {
+            content.toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        } else {
+            content
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var s: Studio
     @StateObject private var playbackInteraction = PlaybackInteraction()
@@ -54,6 +68,7 @@ struct ContentView: View {
             detail
         }
         .font(uiFont(13))
+        .modifier(SolidToolbar())
         .sheet(isPresented: $ui.showAdvanced) { AdvancedSettings().environmentObject(s) }
         .alert("Clear library?", isPresented: $ui.showClearLibrary) {
             Button("Cancel", role: .cancel) { }
@@ -334,11 +349,20 @@ struct ContentView: View {
             if let doc = s.document {
                 transcriptToolbar(doc)
                 Divider()
+                let visible = s.visible
+                let speakers = s.speakers
+                let colors = Dictionary(uniqueKeysWithValues: speakers.enumerated().map { ($1, palette[$0 % palette.count]) })
+                let options = speakers.filter { !Transcript.isUnknown($0) }.map { SpeakerOption(id: $0, name: doc.name($0)) }
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 2) {
-                            ForEach(s.visible) { segment in SegmentRow(segment: segment).id(segment.id) }
-                            if s.visible.isEmpty {
+                            ForEach(visible) { segment in
+                                SegmentRow(segment: segment, name: doc.name(segment.speaker),
+                                           color: colors[segment.speaker] ?? palette[0],
+                                           isSelected: s.selected == segment.id, speakerOptions: options, studio: s)
+                                    .equatable().id(segment.id)
+                            }
+                            if visible.isEmpty {
                                 Text(doc.segments.isEmpty ? "No speech detected" : (s.reviewOnly && s.reviewCount == 0 ? "All segments reviewed. Turn off the review filter to see the transcript." : "No matching segments"))
                                     .foregroundStyle(muted).padding(40)
                             }
@@ -346,9 +370,7 @@ struct ContentView: View {
                             .padding(.horizontal, 12).padding(.vertical, 8)
                     }
                     .onChange(of: playbackInteraction.request) { _, _ in followPlayback(proxy, force: true) }
-                    .onChange(of: s.currentTime) { _, _ in
-                        followPlayback(proxy)
-                    }
+                    .background(PlaybackTick { followPlayback(proxy) })
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -412,12 +434,30 @@ struct ContentView: View {
 
     private func followPlayback(_ proxy: ScrollViewProxy, force: Bool = false) {
         guard playbackInteraction.following, let doc = s.document else { return }
-        let segment = s.segment(at: s.currentTime)
-            ?? doc.segments.last(where: { $0.start <= s.currentTime }) ?? doc.segments.first
-        guard let segment, s.visible.contains(where: { $0.id == segment.id }) else { return }
-        guard force || playbackInteraction.lastFollowedSegment != segment.id else { return }
+        let time = s.currentTime
+        let segment = s.segment(at: time)
+            ?? doc.segments.last(where: { $0.start <= time }) ?? doc.segments.first
+        guard let segment, force || playbackInteraction.lastFollowedSegment != segment.id else { return }
+        let visible = s.visible
+        guard let target = visible.firstIndex(where: { $0.id == segment.id }) else { return }
+        let previous = playbackInteraction.lastFollowedSegment.flatMap { id in visible.firstIndex { $0.id == id } }
         playbackInteraction.lastFollowedSegment = segment.id
-        withAnimation(.easeInOut(duration: 0.55)) { proxy.scrollTo(segment.id, anchor: .center) }
+        // Lazy rows far away have estimated heights, so an animated scroll there lands
+        // short and then jumps. Animate only short steps; jump straight to distant rows.
+        if let previous, abs(target - previous) <= 3 {
+            withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(segment.id, anchor: .center) }
+        } else {
+            proxy.scrollTo(segment.id, anchor: .center)
+        }
+    }
+}
+
+/// Observes only the playback clock, so ticks do not redraw the transcript.
+private struct PlaybackTick: View {
+    @EnvironmentObject var clock: PlaybackClock
+    let action: () -> Void
+    var body: some View {
+        Color.clear.onChange(of: clock.time) { _, _ in action() }
     }
 }
 

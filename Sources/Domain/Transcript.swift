@@ -70,7 +70,7 @@ struct Transcript: Codable, Identifiable {
 
 }
 
-struct Utterance: Codable, Identifiable {
+struct Utterance: Codable, Identifiable, Equatable {
     var id = UUID()
     var start: Double
     var end: Double
