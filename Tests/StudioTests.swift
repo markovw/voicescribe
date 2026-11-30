@@ -39,6 +39,20 @@ private final class MemoryPreferences: PreferencesStoring {
     func cancel() { cancelled = true }
 }
 
+/// Echoes the requested file so automatic saves use its name; fails for "bad" files.
+@MainActor private final class EchoTranscription: TranscriptionServicing {
+    var onProgress: ((TranscriptionProgress) -> Void)?
+    var requested: [String] = []
+    func transcribe(_ request: TranscriptionRequest, previous: Transcript?) async throws -> Transcript {
+        requested.append(request.source.lastPathComponent)
+        if request.source.lastPathComponent.hasPrefix("bad") { throw CocoaError(.fileReadCorruptFile) }
+        return Transcript(title: request.source.lastPathComponent, sourcePath: request.source.path, duration: 1,
+            segments: [Utterance(start: 0, end: 1, text: "Hi", speaker: "Speaker 1", needsReview: false)])
+    }
+    func refreshProgress() { }
+    func cancel() { }
+}
+
 @main struct StudioTests {
     @MainActor static func waitUntilIdle(_ studio: Studio) async throws {
         for _ in 0..<500 {
@@ -136,5 +150,36 @@ private final class MemoryPreferences: PreferencesStoring {
         overlap.syncSelection(to: 47)
         assert(overlap.selected == c.id && overlap.segment(at: 60) == nil)
         print("PASS: segment selection with overlapping tracks and clicked segments")
+
+        // Batch: a folder expands to its media files in name order, existing
+        // transcripts in the save folder are skipped, failures do not stop the queue.
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("voicescribe-batch-\(UUID().uuidString)")
+        let lessons = root.appendingPathComponent("lessons"), saved = root.appendingPathComponent("transcripts")
+        try FileManager.default.createDirectory(at: lessons, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: saved, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["lesson-10.mov", "lesson-2.mov", "lesson-1.mp4", "bad-3.mov", "notes.txt"] {
+            try Data().write(to: lessons.appendingPathComponent(name))
+        }
+        try Data("old".utf8).write(to: saved.appendingPathComponent("lesson-1-transcribed.md"))
+        let batchPreferences = MemoryPreferences()
+        let echo = EchoTranscription()
+        let batchStudio = Studio(repository: MemoryRepository(), preferences: batchPreferences, startTicker: false) { echo }
+        batchStudio.saveFolder = saved
+        assert(batchPreferences.value.saveFolder == saved.path)
+        batchStudio.open([lessons])
+        for _ in 0..<500 where batchStudio.batchSummary == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        assert(echo.requested == ["bad-3.mov", "lesson-2.mov", "lesson-10.mov"], "\(echo.requested)")
+        let files = try FileManager.default.contentsOfDirectory(atPath: saved.path).sorted()
+        assert(files == ["lesson-1-transcribed.md", "lesson-10-transcribed.md", "lesson-2-transcribed.md"], "\(files)")
+        let kept = try String(contentsOf: saved.appendingPathComponent("lesson-1-transcribed.md"), encoding: .utf8)
+        assert(kept == "old")
+        let summary = batchStudio.batchSummary ?? ""
+        assert(summary.contains("Saved 2 of 4") && summary.contains("1 already transcribed") && summary.contains("bad-3.mov"), summary)
+        assert(!batchStudio.busy && batchStudio.queue.isEmpty && batchStudio.batchLabel.isEmpty)
+        assert(batchStudio.history.count == 2)
+        batchStudio.saveFolder = nil
+        assert(batchPreferences.value.saveFolder == nil)
+        print("PASS: batch transcription, save folder, skipping and failures")
     }
 }

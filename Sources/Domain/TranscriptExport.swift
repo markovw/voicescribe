@@ -31,10 +31,16 @@ extension Transcript {
         }
         return segments.map { "[\(stamp($0.start))] \(name($0.speaker)): \($0.text)" }.joined(separator: "\n\n")
     }
-    func writeNextToSource(format: String) throws -> URL {
+    /// File name an automatic save uses before adding a "-2" style suffix.
+    static func savedName(for source: URL, format: String) -> String {
+        source.deletingPathExtension().lastPathComponent + "-transcribed.\(format)"
+    }
+
+    /// Writes beside the source, or into `folder` when given, never overwriting a file.
+    func writeTranscript(format: String, to folder: URL? = nil) throws -> URL {
         let source = URL(fileURLWithPath: sourcePath)
         let base = source.deletingPathExtension().lastPathComponent + "-transcribed"
-        let folder = source.deletingLastPathComponent()
+        let folder = folder ?? source.deletingLastPathComponent()
         let data = Data(try exported(format).utf8)
         var version = 1
         while true {

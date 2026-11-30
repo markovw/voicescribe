@@ -20,7 +20,8 @@ struct UserDefaultsPreferences: PreferencesStoring {
             vocabulary: defaults.string(forKey: "transcriptionVocabulary") ?? "",
             cloudLanguage: defaults.string(forKey: Self.cloudLanguageKey).flatMap(CloudLanguage.init(rawValue:)) ?? .automatic,
             quickExport: defaults.bool(forKey: "quickExport"),
-            quickFormat: defaults.string(forKey: "quickExportFormat").flatMap { TranscriptionPreferences.exportFormats.contains($0) ? $0 : nil } ?? "md")
+            quickFormat: defaults.string(forKey: "quickExportFormat").flatMap { TranscriptionPreferences.exportFormats.contains($0) ? $0 : nil } ?? "md",
+            saveFolder: defaults.string(forKey: "quickExportFolder").flatMap { $0.isEmpty ? nil : $0 })
     }
 
     func save(_ preferences: TranscriptionPreferences) {
@@ -34,5 +35,7 @@ struct UserDefaultsPreferences: PreferencesStoring {
         defaults.set(preferences.cloudLanguage.rawValue, forKey: Self.cloudLanguageKey)
         defaults.set(preferences.quickExport, forKey: "quickExport")
         defaults.set(preferences.quickFormat, forKey: "quickExportFormat")
+        if let folder = preferences.saveFolder { defaults.set(folder, forKey: "quickExportFolder") }
+        else { defaults.removeObject(forKey: "quickExportFolder") }
     }
 }

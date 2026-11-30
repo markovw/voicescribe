@@ -18,6 +18,7 @@ struct TranscribeControls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if s.busy { progress } else {
+                if let summary = s.batchSummary { batchNote(summary) }
                 if let failure = s.transcriptionFailure { failureNote(failure) }
                 pills
                 if s.mode == .cloud && !s.hasCloudKey { keyField }
@@ -97,8 +98,26 @@ struct TranscribeControls: View {
             .card(warning.opacity(0.12), radius: Radius.row)
     }
 
+    func batchNote(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "checklist").foregroundStyle(accent)
+            Text(text).font(uiFont(12)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let folder = s.saveFolder {
+                Button("Show Folder") { NSWorkspace.shared.open(folder) }.pushButton(size: .small)
+            }
+            Button { s.batchSummary = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(.borderless).help("Dismiss message").accessibilityLabel("Dismiss message")
+        }.padding(.horizontal, 10).padding(.vertical, 8)
+            .card(accent.opacity(0.10), radius: Radius.row)
+    }
+
     var progress: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !s.batchLabel.isEmpty {
+                Text(s.batchLabel).font(uiFont(11, weight: .medium)).foregroundStyle(muted)
+                    .lineLimit(1).truncationMode(.middle)
+            }
             HStack(spacing: 10) {
                 Text(s.stage).font(uiFont(13, weight: .medium)).lineLimit(2)
                 Spacer(minLength: 8)
@@ -208,13 +227,21 @@ struct AdvancedSettings: View {
                 }
                 Section {
                     Toggle("Transcribe and save on drop", isOn: $s.quickExport)
-                    if s.quickExport {
-                        Picker("Format", selection: $s.quickFormat) {
-                            ForEach(ExportButton.formats, id: \.0) { format, title in Text("\(title) (.\(format))").tag(format) }
+                    Picker("Format", selection: $s.quickFormat) {
+                        ForEach(ExportButton.formats, id: \.0) { format, title in Text("\(title) (.\(format))").tag(format) }
+                    }
+                    LabeledContent("Save to") {
+                        HStack(spacing: 8) {
+                            Text(s.saveFolder?.lastPathComponent ?? "Next to the source file")
+                                .lineLimit(1).truncationMode(.middle).help(s.saveFolder?.path ?? "")
+                            Button("Choose…") { s.chooseSaveFolder() }
+                            if s.saveFolder != nil {
+                                Button("Reset") { s.saveFolder = nil }.help("Save next to the source file")
+                            }
                         }
                     }
-                } header: { Text("Quick export") } footer: {
-                    Text("New files are transcribed right away and saved next to the source.")
+                } header: { Text("Automatic saving") } footer: {
+                    Text("Used when a single file is transcribed on drop and for every file in a batch. Several files or a folder are always saved automatically; files that already have a transcript there are skipped. The folder stays until you change it.")
                 }
             }.formStyle(.grouped).disabled(s.busy)
         }.frame(width: 520, height: 620)
