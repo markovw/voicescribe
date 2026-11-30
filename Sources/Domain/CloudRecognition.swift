@@ -1,10 +1,12 @@
 import Foundation
 
 enum CloudLanguage: String, CaseIterable, Identifiable {
-    case english = "en", russian = "ru", multilingual = "multi"
+    /// Deepgram detects the dominant language of the whole recording.
+    case automatic = "auto", english = "en", russian = "ru", multilingual = "multi"
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .automatic: return "Automatic"
         case .russian: return "Russian"
         case .english: return "English"
         case .multilingual: return "Mixed languages"
@@ -27,7 +29,8 @@ struct DeepgramOptions: Equatable {
 
     var queryItems: [URLQueryItem] {
         var items = [URLQueryItem(name: "model", value: "nova-3"),
-                     URLQueryItem(name: "language", value: language.rawValue),
+                     language == .automatic ? URLQueryItem(name: "detect_language", value: "true")
+                                            : URLQueryItem(name: "language", value: language.rawValue),
                      URLQueryItem(name: "smart_format", value: "true"),
                      URLQueryItem(name: "punctuate", value: "true"),
                      URLQueryItem(name: "utterances", value: "true"),

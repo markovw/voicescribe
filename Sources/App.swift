@@ -2,7 +2,25 @@ import SwiftUI
 import AppKit
 import CoreText
 
+/// Asks before quitting while a transcription is running, since the run cannot resume.
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+    weak var studio: Studio?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let studio, studio.busy else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = "Transcription in progress"
+        alert.informativeText = "Quitting stops the transcription. Nothing will be saved."
+        alert.addButton(withTitle: "Keep Transcribing")
+        alert.addButton(withTitle: "Quit")
+        alert.buttons[1].hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+        studio.cancel()
+        return .terminateNow
+    }
+}
+
 @main @MainActor struct VoiceScribeApp: App {
+@NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     init() {
         if let url = Bundle.main.url(forResource: "GeistMono", withExtension: "ttf", subdirectory: "Assets/Fonts") {
             CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
@@ -15,7 +33,8 @@ import CoreText
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {
                     NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)
-                    UISnapshotState.apply(to: studio)
+                    appDelegate.studio = studio
+UISnapshotState.apply(to: studio)
                 }
         }.defaultSize(width: 1320, height: 850)
         .windowToolbarStyle(.unified)

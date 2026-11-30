@@ -41,6 +41,20 @@ private struct ManualTranscriptScroll: NSViewRepresentable {
     }
 }
 
+/// Keeps scrolled content from showing through the title bar and under the window controls.
+private struct SolidToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.scrollEdgeEffectStyle(.hard, for: .top)
+                .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        } else if #available(macOS 15, *) {
+            content.toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        } else {
+            content
+        }
+    }
+}
+
 struct ContentView: View {
     @EnvironmentObject var s: Studio
     @StateObject private var playbackInteraction = PlaybackInteraction()
@@ -54,6 +68,7 @@ struct ContentView: View {
             detail
         }
         .font(uiFont(13))
+        .modifier(SolidToolbar())
         .sheet(isPresented: $ui.showAdvanced) { AdvancedSettings().environmentObject(s) }
         .alert("Clear library?", isPresented: $ui.showClearLibrary) {
             Button("Cancel", role: .cancel) { }
