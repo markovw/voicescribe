@@ -1,5 +1,13 @@
 # Validation
 
+## Release 2.3.0, build 6
+
+Automatic Deepgram language, persistent failure/stop note, quit confirmation during
+a run, solid toolbar, and transcript scrolling/playback sync performance (details in
+the 2026-11-30 sections below). `zsh test.sh` passed with new query, preference and
+failure-note regressions; UI snapshots checked. The user checked the installed build
+and confirmed scrolling is smoother.
+
 ## Release 2.2.1, build 5
 
 Fixes the segment highlight after clicking a segment: playback sync ignores the
