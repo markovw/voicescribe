@@ -81,13 +81,11 @@ struct ContentView: View {
             playbackInteraction.lastFollowedSegment = nil
         }
         .onDrop(of: [.fileURL], isTargeted: $ui.dropTargeted) { providers in
-            guard !s.busy, let provider = providers.first else { return false }
-            FileDrop.read(provider) { result in
+            guard !s.busy, !providers.isEmpty else { return false }
+            FileDrop.readAll(providers) { urls, failure in
                 Task { @MainActor in
-                    switch result {
-                    case .success(let url): s.load(url)
-                    case .failure(let error): s.error = error.localizedDescription
-                    }
+                    if !urls.isEmpty { s.open(urls) }
+                    else if let failure { s.error = failure.localizedDescription }
                 }
             }
             return true
@@ -212,11 +210,11 @@ struct ContentView: View {
             Image(systemName: "waveform").font(.system(size: 34, weight: .regular))
                 .foregroundStyle(ui.dropTargeted ? accent : muted)
             VStack(spacing: 4) {
-                Text("Drop a Video or Audio File").font(.title2.weight(.semibold))
-                Text(s.quickExport ? "It will be transcribed and saved next to the file." : "MP4, MOV, M4A, MP3 or WAV. You can also paste a copied file with ⌘V.")
+                Text("Drop Video or Audio Files").font(.title2.weight(.semibold))
+                Text(s.quickExport ? "Each file will be transcribed and saved \(s.saveDestinationText)." : "MP4, MOV, M4A, MP3 or WAV. Drop several files or a folder to transcribe them one after another.")
                     .font(uiFont(13)).foregroundStyle(muted).multilineTextAlignment(.center)
             }
-            Button { s.choose() } label: { Text("Choose File…") }.pushButton(primary: true, size: .large)
+            Button { s.choose() } label: { Text("Choose Files…") }.pushButton(primary: true, size: .large)
         }.padding(40).frame(maxWidth: 520).frame(minHeight: 280)
             .background {
                 rounded(14).strokeBorder(ui.dropTargeted ? accent : rule, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
