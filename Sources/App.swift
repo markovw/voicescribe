@@ -29,7 +29,7 @@ import CoreText
     @StateObject private var studio = AppDependencies.makeStudio()
     var body: some Scene {
         WindowGroup {
-            ContentView().environmentObject(studio)
+            ContentView().environmentObject(studio).environmentObject(studio.clock)
                 .frame(minWidth: 1000, minHeight: 640)
                 .onAppear {
                     NSApp.setActivationPolicy(.regular); NSApp.activate(ignoringOtherApps: true)

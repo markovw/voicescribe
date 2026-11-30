@@ -9,6 +9,7 @@ private final class PlayerInteraction: ObservableObject {
 
 struct RecordingPlayer: View {
     @EnvironmentObject var s: Studio
+    @EnvironmentObject var clock: PlaybackClock
     var height: CGFloat = 170
     @StateObject private var interaction = PlayerInteraction()
 
@@ -19,8 +20,8 @@ struct RecordingPlayer: View {
                     Button { s.togglePlayback() } label: {
                         ZStack {
                             Color.clear
-                            if !s.isPlaying || interaction.hovering {
-                                Image(systemName: s.isPlaying ? "pause.fill" : "play.fill")
+                            if !clock.isPlaying || interaction.hovering {
+                                Image(systemName: clock.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.system(size: 22, weight: .medium)).foregroundStyle(.white)
                                     .frame(width: 52, height: 52)
                                     .background(.ultraThinMaterial, in: Circle())
@@ -28,30 +29,30 @@ struct RecordingPlayer: View {
                             }
                         }.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
                     }.buttonStyle(.plain)
-                        .accessibilityLabel(s.isPlaying ? "Pause video" : "Play video")
+                        .accessibilityLabel(clock.isPlaying ? "Pause video" : "Play video")
                         .help("Click the video to play or pause")
                         .onHover { interaction.hovering = $0 }
                 }
             VStack(spacing: 6) {
                 Slider(value: Binding(
-                    get: { interaction.scrubbing ? interaction.scrubTime : min(s.currentTime, s.playbackDuration) },
+                    get: { interaction.scrubbing ? interaction.scrubTime : min(clock.time, clock.duration) },
                     set: { interaction.scrubTime = $0 }),
-                    in: 0...max(0.01, s.playbackDuration),
+                    in: 0...max(0.01, clock.duration),
                     onEditingChanged: { editing in
-                        if editing { interaction.scrubTime = s.currentTime }
+                        if editing { interaction.scrubTime = clock.time }
                         interaction.scrubbing = editing
                         if !editing { s.seekPlayback(to: interaction.scrubTime) }
                     })
-                    .controlSize(.mini).disabled(s.playbackDuration <= 0)
+                    .controlSize(.mini).disabled(clock.duration <= 0)
                     .accessibilityLabel("Playback position")
                 HStack(spacing: 10) {
                     Button { s.togglePlayback() } label: {
-                        Image(systemName: s.isPlaying ? "pause.fill" : "play.fill")
+                        Image(systemName: clock.isPlaying ? "pause.fill" : "play.fill")
                             .frame(width: 22, height: 22)
                     }.buttonStyle(.plain).foregroundStyle(textColor)
-                        .help(s.isPlaying ? "Pause" : "Play")
-                        .accessibilityLabel(s.isPlaying ? "Pause" : "Play")
-                    Text("\(stamp(interaction.scrubbing ? interaction.scrubTime : s.currentTime)) / \(stamp(s.playbackDuration))")
+                        .help(clock.isPlaying ? "Pause" : "Play")
+                        .accessibilityLabel(clock.isPlaying ? "Pause" : "Play")
+                    Text("\(stamp(interaction.scrubbing ? interaction.scrubTime : clock.time)) / \(stamp(clock.duration))")
                         .font(uiFont(11)).monospacedDigit().foregroundStyle(muted)
                     Spacer(minLength: 0)
                     Button { s.playbackVolume = s.playbackVolume == 0 ? 1 : 0 } label: {
