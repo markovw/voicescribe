@@ -1,5 +1,13 @@
 # Validation
 
+## Release 2.4.0, build 7
+
+Batch transcription with a remembered save folder, the queue view, and the Done /
+Settled sidebar with browsing during a run (details in the 2026-11-30 sections below).
+`zsh test.sh` passed with batch, browsing, Done/Settled and legacy-library regressions;
+UI snapshots checked off-screen. The user ran a 47-file Deepgram batch on the earlier
+batch build and checked the installed sidebar build.
+
 ## Release 2.3.0, build 6
 
 Automatic Deepgram language, persistent failure/stop note, quit confirmation during
@@ -216,3 +224,26 @@ menu through AppKit instead of a SwiftUI `Menu` per row. Follow Playback animate
 short steps and jumps straight to distant segments to avoid lazy-row overshoot.
 Tests and UI snapshots pass. Unverified: fast scrolling and Follow Playback on a
 long real transcript.
+
+### Batch transcription and save folder (2026-11-30)
+
+Choose Files and drop accept several files or a folder (top-level media, Finder name
+order). Each file is transcribed in turn with the current engine and saved
+automatically as `<name>-transcribed.<format>`; files whose transcript already exists
+in the destination are skipped, failures are listed and do not stop the queue, Stop
+ends the batch. A compact queue list (done, current, waiting, failed) with an overall bar shows while it runs. Advanced → Automatic saving sets a remembered save folder (default:
+next to the source). `StudioTests` covers ordering, skipping, failures and the folder
+preference; UI snapshots checked. Unverified: a real multi-file Deepgram batch.
+
+### Done / Settled sidebar and browsing during a batch (2026-11-30)
+
+The sidebar no longer locks while a transcription runs. New transcripts land in Done
+(`settled: false`) until settled from the toolbar, the context menu or Settle All;
+Settled is pinned at the bottom under the running job and expands in place; older libraries (no field) load as settled. The
+running job is pinned at the bottom (file, stage, batch position, Stop in its menu);
+opening another transcript keeps the queue running behind it without replacing the
+window, and the pinned row returns to the queue. The opaque footer fixes list rows
+showing through the privacy label. `StudioTests` and `RepositoryTests` cover
+browsing mid-batch, Done/Settled persistence and the legacy library; snapshots include
+the new `browse` state and now start through `open -g -n` off-screen, without focus or a Dock icon.
+Unverified: a real long Deepgram batch while browsing and editing another transcript.

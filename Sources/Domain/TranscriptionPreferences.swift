@@ -13,6 +13,8 @@ struct TranscriptionPreferences {
     /// Transcribe new files right away and save the result next to the source.
     var quickExport = false
     var quickFormat = "md"
+    /// Folder for automatically saved transcripts; nil saves next to the source file.
+    var saveFolder: String?
     static let exportFormats: Set<String> = ["md", "txt", "srt", "vtt", "json"]
 }
 

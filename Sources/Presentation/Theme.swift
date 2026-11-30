@@ -54,4 +54,5 @@ final class ViewState: ObservableObject {
     @Published var copied = false
     @Published var detailsOpen = false
     @Published var keyDraft = ""
+    @Published var jobOpen = true
 }

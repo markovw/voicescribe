@@ -13,6 +13,31 @@ enum FileDrop {
         }
     }
 
+    /// Reads every dropped item, keeping drop order. Reports the first failure only
+    /// when nothing could be read.
+    static func readAll(_ providers: [NSItemProvider], completion: @escaping ([URL], Error?) -> Void) {
+        let group = DispatchGroup()
+        let lock = NSLock()
+        var urls = [URL?](repeating: nil, count: providers.count)
+        var firstError: Error?
+        for (index, provider) in providers.enumerated() {
+            group.enter()
+            read(provider) { result in
+                lock.lock()
+                switch result {
+                case .success(let url): urls[index] = url
+                case .failure(let error): if firstError == nil { firstError = error }
+                }
+                lock.unlock()
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) {
+            let read = urls.compactMap { $0 }
+            completion(read, read.isEmpty ? firstError : nil)
+        }
+    }
+
     /// Whether Cmd+V belongs to a text editor. Read-only selectable text (SwiftUI
     /// `textSelection`) and editors left behind by a removed view keep first
     /// responder status, so only an editable text view still in its window counts.

@@ -60,6 +60,7 @@ struct ContentView: View {
     @StateObject private var playbackInteraction = PlaybackInteraction()
     @StateObject private var ui = ViewState()
     @StateObject private var pasteMonitor = MediaPasteMonitor()
+    @AppStorage("sidebarSettledOpen") private var settledOpen = false
 
     var body: some View {
         NavigationSplitView {
@@ -81,13 +82,11 @@ struct ContentView: View {
             playbackInteraction.lastFollowedSegment = nil
         }
         .onDrop(of: [.fileURL], isTargeted: $ui.dropTargeted) { providers in
-            guard !s.busy, let provider = providers.first else { return false }
-            FileDrop.read(provider) { result in
+            guard !s.busy, !providers.isEmpty else { return false }
+            FileDrop.readAll(providers) { urls, failure in
                 Task { @MainActor in
-                    switch result {
-                    case .success(let url): s.load(url)
-                    case .failure(let error): s.error = error.localizedDescription
-                    }
+                    if !urls.isEmpty { s.open(urls) }
+                    else if let failure { s.error = failure.localizedDescription }
                 }
             }
             return true
@@ -104,47 +103,60 @@ struct ContentView: View {
 
     // MARK: Sidebar
 
+    var librarySelection: Binding<UUID?> {
+        Binding(get: { s.isViewingJob ? nil : s.document?.id },
+                set: { id in if let id, let doc = s.history.first(where: { $0.id == id }) { s.open(doc) } })
+    }
+
+    /// Done fills the top; the running job and Settled are pinned at the bottom.
+    /// Settled expands in place, so it always stays below everything else.
     var sidebar: some View {
-        List(selection: Binding<UUID?>(
-            get: { s.document?.id },
-            set: { id in if let id, let doc = s.history.first(where: { $0.id == id }) { s.open(doc) } })) {
-            Section {
-                ForEach(s.history) { doc in
-                    LibraryRow(doc: doc).tag(doc.id)
-                        .contextMenu {
-                            Button("Show Recording in Finder") {
-                                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: doc.sourcePath)])
-                            }
-                            Divider()
-                            Button("Clear Library…", role: .destructive) { ui.showClearLibrary = true }.disabled(s.busy)
+        let done = s.history.filter { !$0.isSettled }
+        let settled = s.history.filter(\.isSettled)
+        return GeometryReader { geo in
+            VStack(spacing: 0) {
+                List(selection: librarySelection) {
+                    if !done.isEmpty {
+                        Section {
+                            ForEach(done) { doc in libraryRow(doc) }
+                        } header: {
+                            HStack {
+                                Text("Done")
+                                Spacer()
+                                Button("Settle All") { s.settleAll() }.buttonStyle(.borderless).font(uiFont(11))
+                                    .help("Move every transcript in Done to Settled")
+                            }.padding(.trailing, 8)
                         }
-                }
-            } header: {
-                HStack {
-                    Text("Recent")
-                    Spacer()
-                    if !s.history.isEmpty {
-                        Button { ui.showClearLibrary = true } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless).disabled(s.busy)
-                            .help("Clear library").accessibilityLabel("Clear library")
                     }
-                }.padding(.trailing, 8)
+                }
+                .listStyle(.sidebar)
+                .overlay {
+                    if s.history.isEmpty && !s.busy {
+                        Text("Transcripts you create appear here.").font(uiFont(12)).foregroundStyle(muted)
+                            .multilineTextAlignment(.center).padding(24)
+                    }
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    if s.busy, let file = s.jobSource { jobPanel(file) }
+                    if !settled.isEmpty {
+                        settledHeader(settled.count)
+                        if settledOpen {
+                            List(selection: librarySelection) {
+                                ForEach(settled) { doc in libraryRow(doc) }
+                            }
+                            .listStyle(.sidebar).scrollContentBackground(.hidden)
+                            .frame(height: min(CGFloat(settled.count) * 44 + 12,
+                                               geo.size.height * (done.isEmpty ? 0.7 : 0.5)))
+                        }
+                    }
+                    Divider()
+                    Label(s.mode == .cloud ? "Audio is sent to Deepgram" : "Processed on this Mac",
+                          systemImage: s.mode == .cloud ? "cloud" : "lock")
+                        .font(uiFont(11)).foregroundStyle(muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Sidebar.textInset).padding(.vertical, 10)
+                }
             }
-        }
-        .listStyle(.sidebar)
-        .disabled(s.busy)
-        .overlay {
-            if s.history.isEmpty {
-                Text("Transcripts you create appear here.").font(uiFont(12)).foregroundStyle(muted)
-                    .multilineTextAlignment(.center).padding(24)
-            }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            Label(s.mode == .cloud ? "Audio is sent to Deepgram" : "Processed on this Mac",
-                  systemImage: s.mode == .cloud ? "cloud" : "lock")
-                .font(uiFont(11)).foregroundStyle(muted)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.vertical, 10)
         }
         .toolbar {
             ToolbarItem {
@@ -152,6 +164,79 @@ struct ContentView: View {
                     .disabled(s.busy).help("New transcription (⌘N)")
             }
         }
+    }
+
+    func libraryRow(_ doc: Transcript) -> some View {
+        LibraryRow(doc: doc).tag(doc.id)
+            .contextMenu {
+                if doc.isSettled {
+                    Button("Move to Done") { s.setSettled([doc.id], false) }
+                } else {
+                    Button("Settle") { s.setSettled([doc.id], true) }
+                }
+                Button("Show Recording in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: doc.sourcePath)])
+                }
+                Divider()
+                Button("Clear Library…", role: .destructive) { ui.showClearLibrary = true }.disabled(s.busy)
+            }
+    }
+
+    func settledHeader(_ count: Int) -> some View {
+        HStack(spacing: 6) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { settledOpen.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text("Settled").font(uiFont(11, weight: .semibold)).foregroundStyle(muted)
+                    Spacer(minLength: 8)
+                    Text("\(count)").font(uiFont(12).monospacedDigit()).foregroundStyle(muted)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(muted)
+                        .rotationEffect(.degrees(settledOpen ? -90 : 0))
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityValue(settledOpen ? "Expanded" : "Collapsed")
+                .help(settledOpen ? "Hide settled transcripts" : "Show settled transcripts")
+            if settledOpen {
+                Button { ui.showClearLibrary = true } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).foregroundStyle(muted).disabled(s.busy)
+                    .help("Clear library").accessibilityLabel("Clear library")
+            }
+        }.padding(.horizontal, Sidebar.textInset).padding(.vertical, 10)
+    }
+
+    /// The running transcription, pinned above Settled. The row returns to it.
+    func jobPanel(_ file: URL) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { withAnimation(.easeInOut(duration: 0.2)) { ui.jobOpen.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text("Transcribing").font(uiFont(11, weight: .semibold)).foregroundStyle(muted)
+                    Spacer(minLength: 8)
+                    if let position = s.jobPosition {
+                        Text(position).font(uiFont(11).monospacedDigit()).foregroundStyle(muted)
+                    }
+                    Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(muted)
+                        .rotationEffect(.degrees(ui.jobOpen ? 0 : -90))
+                }.padding(.horizontal, Sidebar.textInset - Sidebar.cardInset).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityValue(ui.jobOpen ? "Expanded" : "Collapsed")
+            if ui.jobOpen {
+                Button { s.showJob() } label: {
+                    HStack(alignment: .center, spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(file.deletingPathExtension().lastPathComponent).font(uiFont(13, weight: .medium))
+                                .lineLimit(1).truncationMode(.middle)
+                            Text(s.stage).font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
+                        }
+                        Spacer(minLength: 0)
+                        ProgressView().controlSize(.small)
+                    }.padding(.horizontal, Sidebar.textInset - Sidebar.cardInset).padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(s.isViewingJob ? hover : soft, in: rounded(Radius.row))
+                        .contentShape(Rectangle())
+                }.buttonStyle(.plain)
+                    .help(s.isViewingJob ? file.lastPathComponent : "Show the running transcription")
+                    .contextMenu { Button("Stop") { s.cancel() } }
+            }
+        }.padding(.horizontal, Sidebar.cardInset).padding(.top, 10)
     }
 
     // MARK: Detail
@@ -168,6 +253,10 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .primaryAction) {
                     if let doc = s.document {
+                        if !doc.isSettled && !s.isViewingJob {
+                            Button { s.setSettled([doc.id], true) } label: { Label("Settle", systemImage: "checkmark.circle") }
+                                .help("Move this transcript from Done to Settled")
+                        }
                         Button {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString((try? doc.exported("txt")) ?? "", forType: .string)
@@ -212,11 +301,11 @@ struct ContentView: View {
             Image(systemName: "waveform").font(.system(size: 34, weight: .regular))
                 .foregroundStyle(ui.dropTargeted ? accent : muted)
             VStack(spacing: 4) {
-                Text("Drop a Video or Audio File").font(.title2.weight(.semibold))
-                Text(s.quickExport ? "It will be transcribed and saved next to the file." : "MP4, MOV, M4A, MP3 or WAV. You can also paste a copied file with ⌘V.")
+                Text("Drop Video or Audio Files").font(.title2.weight(.semibold))
+                Text(s.quickExport ? "Each file will be transcribed and saved \(s.saveDestinationText)." : "MP4, MOV, M4A, MP3 or WAV. Drop several files or a folder to transcribe them one after another.")
                     .font(uiFont(13)).foregroundStyle(muted).multilineTextAlignment(.center)
             }
-            Button { s.choose() } label: { Text("Choose File…") }.pushButton(primary: true, size: .large)
+            Button { s.choose() } label: { Text("Choose Files…") }.pushButton(primary: true, size: .large)
         }.padding(40).frame(maxWidth: 520).frame(minHeight: 280)
             .background {
                 rounded(14).strokeBorder(ui.dropTargeted ? accent : rule, style: StrokeStyle(lineWidth: 1.5, dash: [6, 5]))
@@ -287,7 +376,7 @@ struct ContentView: View {
                                                          set: { s.rename(speaker, $0) }))
                             .textFieldStyle(.plain).help("Speaker name")
                         Button { s.removeSpeaker(speaker) } label: { Image(systemName: "xmark") }
-                            .buttonStyle(.borderless).foregroundStyle(muted).disabled(s.busy)
+                            .buttonStyle(.borderless).foregroundStyle(muted).disabled(s.isViewingJob)
                             .accessibilityLabel("Remove \(s.document?.name(speaker) ?? speaker)")
                             .help("Remove speaker. Their segments become Unknown speaker and need review.")
                     }
@@ -305,7 +394,7 @@ struct ContentView: View {
     }
 
     @ViewBuilder var detailsCard: some View {
-        let elapsed = s.busy ? nil : s.document?.processingTimeLabel
+        let elapsed = s.isViewingJob ? nil : s.document?.processingTimeLabel
         let warnings = s.document?.coverageWarnings ?? []
         if elapsed != nil || !s.audioInfo.isEmpty || !s.modelInfo.isEmpty {
             VStack(alignment: .leading, spacing: 0) {
@@ -471,6 +560,12 @@ private struct LibraryRow: View {
                 .font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
         }.padding(.vertical, 2).help(doc.title)
     }
+}
+
+/// Shared sidebar insets: text lines up with the native list rows, cards with their highlight.
+private enum Sidebar {
+    static let textInset: CGFloat = 16
+    static let cardInset: CGFloat = 10
 }
 
 /// Steps the transcript controls take, widest first, so they shrink instead of clipping.

@@ -17,7 +17,8 @@ struct TranscribeControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if s.busy { progress } else {
+            if s.isViewingJob { progress } else {
+                if let summary = s.batchSummary { batchNote(summary) }
                 if let failure = s.transcriptionFailure { failureNote(failure) }
                 pills
                 if s.mode == .cloud && !s.hasCloudKey { keyField }
@@ -71,7 +72,7 @@ struct TranscribeControls: View {
                 .frame(maxWidth: compact ? .infinity : nil)
         }.pushButton(primary: s.document == nil, size: .large)
             .keyboardShortcut(.return, modifiers: .command)
-            .disabled(s.source == nil || (s.mode == .cloud && !s.hasCloudKey))
+            .disabled(s.busy || s.source == nil || (s.mode == .cloud && !s.hasCloudKey))
             .help(s.document == nil ? "Transcribe and identify speakers (⌘↩)" : "Create a new version with the current settings (⌘↩)")
     }
 
@@ -97,8 +98,23 @@ struct TranscribeControls: View {
             .card(warning.opacity(0.12), radius: Radius.row)
     }
 
+    func batchNote(_ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "checklist").foregroundStyle(accent)
+            Text(text).font(uiFont(12)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let folder = s.saveFolder {
+                Button("Show Folder") { NSWorkspace.shared.open(folder) }.pushButton(size: .small)
+            }
+            Button { s.batchSummary = nil } label: { Image(systemName: "xmark") }
+                .buttonStyle(.borderless).help("Dismiss message").accessibilityLabel("Dismiss message")
+        }.padding(.horizontal, 10).padding(.vertical, 8)
+            .card(accent.opacity(0.10), radius: Radius.row)
+    }
+
     var progress: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if !s.batchItems.isEmpty { BatchQueue(items: s.batchItems) }
             HStack(spacing: 10) {
                 Text(s.stage).font(uiFont(13, weight: .medium)).lineLimit(2)
                 Spacer(minLength: 8)
@@ -111,6 +127,59 @@ struct TranscribeControls: View {
                 Text(detail).font(uiFont(11)).foregroundStyle(muted).fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+}
+
+/// Compact queue: overall count and bar, then one quiet row per file with the
+/// current one highlighted. Long batches scroll and keep the current file in view.
+struct BatchQueue: View {
+    let items: [BatchItem]
+
+    var body: some View {
+        let finished = items.filter { $0.state == .saved || $0.state == .failed }.count
+        let current = items.firstIndex { $0.state == .running }
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Queue").font(uiFont(11, weight: .semibold)).foregroundStyle(muted)
+                Spacer()
+                Text("\((current ?? finished) + (current == nil ? 0 : 1)) of \(items.count)")
+                    .font(uiFont(11).monospacedDigit()).foregroundStyle(muted)
+            }
+            ProgressView(value: Double(finished), total: Double(max(1, items.count)))
+                .progressViewStyle(.linear).controlSize(.mini).tint(muted)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(items) { item in row(item).id(item.id) }
+                    }
+                }.frame(maxHeight: min(CGFloat(items.count) * 19, 114))
+                    .onAppear { scroll(proxy, current) }
+                    .onChange(of: current) { _, index in scroll(proxy, index) }
+            }
+        }.padding(.bottom, 4)
+    }
+
+    private func scroll(_ proxy: ScrollViewProxy, _ index: Int?) {
+        guard let index else { return }
+        withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(items[index].id, anchor: .center) }
+    }
+
+    private func row(_ item: BatchItem) -> some View {
+        HStack(spacing: 6) {
+            Group {
+                switch item.state {
+                case .waiting: Image(systemName: "circle").foregroundStyle(muted.opacity(0.6))
+                case .running: Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(accent)
+                case .saved: Image(systemName: "checkmark.circle.fill").foregroundStyle(Color(nsColor: .systemGreen))
+                case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(warning)
+                }
+            }.font(.system(size: 10)).frame(width: 12)
+            Text(item.url.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                .font(uiFont(11, weight: item.state == .running ? .semibold : .regular))
+                .foregroundStyle(item.state == .running ? Color.primary : muted)
+        }.frame(height: 16)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(item.url.lastPathComponent), \(String(describing: item.state))")
     }
 }
 
@@ -208,13 +277,21 @@ struct AdvancedSettings: View {
                 }
                 Section {
                     Toggle("Transcribe and save on drop", isOn: $s.quickExport)
-                    if s.quickExport {
-                        Picker("Format", selection: $s.quickFormat) {
-                            ForEach(ExportButton.formats, id: \.0) { format, title in Text("\(title) (.\(format))").tag(format) }
+                    Picker("Format", selection: $s.quickFormat) {
+                        ForEach(ExportButton.formats, id: \.0) { format, title in Text("\(title) (.\(format))").tag(format) }
+                    }
+                    LabeledContent("Save to") {
+                        HStack(spacing: 8) {
+                            Text(s.saveFolder?.lastPathComponent ?? "Next to the source file")
+                                .lineLimit(1).truncationMode(.middle).help(s.saveFolder?.path ?? "")
+                            Button("Choose…") { s.chooseSaveFolder() }
+                            if s.saveFolder != nil {
+                                Button("Reset") { s.saveFolder = nil }.help("Save next to the source file")
+                            }
                         }
                     }
-                } header: { Text("Quick export") } footer: {
-                    Text("New files are transcribed right away and saved next to the source.")
+                } header: { Text("Automatic saving") } footer: {
+                    Text("Used when a single file is transcribed on drop and for every file in a batch. Several files or a folder are always saved automatically; files that already have a transcript there are skipped. The folder stays until you change it.")
                 }
             }.formStyle(.grouped).disabled(s.busy)
         }.frame(width: 520, height: 620)
