@@ -154,7 +154,7 @@ struct ContentView: View {
                           systemImage: s.mode == .cloud ? "cloud" : "lock")
                         .font(uiFont(11)).foregroundStyle(muted)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        .padding(.horizontal, Sidebar.textInset).padding(.vertical, 10)
                 }
             }
         }
@@ -186,7 +186,7 @@ struct ContentView: View {
         HStack(spacing: 6) {
             Button { withAnimation(.easeInOut(duration: 0.2)) { settledOpen.toggle() } } label: {
                 HStack(spacing: 6) {
-                    Text("Settled").font(uiFont(13, weight: .medium))
+                    Text("Settled").font(uiFont(11, weight: .semibold)).foregroundStyle(muted)
                     Spacer(minLength: 8)
                     Text("\(count)").font(uiFont(12).monospacedDigit()).foregroundStyle(muted)
                     Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(muted)
@@ -200,7 +200,7 @@ struct ContentView: View {
                     .buttonStyle(.borderless).foregroundStyle(muted).disabled(s.busy)
                     .help("Clear library").accessibilityLabel("Clear library")
             }
-        }.padding(.horizontal, 20).padding(.vertical, 10)
+        }.padding(.horizontal, Sidebar.textInset).padding(.vertical, 10)
     }
 
     /// The running transcription, pinned above Settled. The row returns to it.
@@ -215,20 +215,20 @@ struct ContentView: View {
                     }
                     Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(muted)
                         .rotationEffect(.degrees(ui.jobOpen ? 0 : -90))
-                }.contentShape(Rectangle())
+                }.padding(.horizontal, Sidebar.textInset - Sidebar.cardInset).contentShape(Rectangle())
             }.buttonStyle(.plain)
                 .accessibilityValue(ui.jobOpen ? "Expanded" : "Collapsed")
             if ui.jobOpen {
                 Button { s.showJob() } label: {
                     HStack(alignment: .center, spacing: 10) {
-                        ProgressView().controlSize(.small)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(file.deletingPathExtension().lastPathComponent).font(uiFont(13, weight: .medium))
                                 .lineLimit(1).truncationMode(.middle)
                             Text(s.stage).font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
                         }
                         Spacer(minLength: 0)
-                    }.padding(.horizontal, 10).padding(.vertical, 8)
+                        ProgressView().controlSize(.small)
+                    }.padding(.horizontal, Sidebar.textInset - Sidebar.cardInset).padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(s.isViewingJob ? hover : soft, in: rounded(Radius.row))
                         .contentShape(Rectangle())
@@ -236,7 +236,7 @@ struct ContentView: View {
                     .help(s.isViewingJob ? file.lastPathComponent : "Show the running transcription")
                     .contextMenu { Button("Stop") { s.cancel() } }
             }
-        }.padding(.horizontal, 10).padding(.top, 10)
+        }.padding(.horizontal, Sidebar.cardInset).padding(.top, 10)
     }
 
     // MARK: Detail
@@ -560,6 +560,12 @@ private struct LibraryRow: View {
                 .font(uiFont(11)).foregroundStyle(muted).lineLimit(1)
         }.padding(.vertical, 2).help(doc.title)
     }
+}
+
+/// Shared sidebar insets: text lines up with the native list rows, cards with their highlight.
+private enum Sidebar {
+    static let textInset: CGFloat = 16
+    static let cardInset: CGFloat = 10
 }
 
 /// Steps the transcript controls take, widest first, so they shrink instead of clipping.
