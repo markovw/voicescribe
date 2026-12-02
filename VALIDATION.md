@@ -1,5 +1,19 @@
 # Validation
 
+## Release 2.5.1, build 9
+
+This release fixes the `voicescribe` command. `zsh test.sh` passed with new
+regressions for empty or missing option values, `--` and `-`. On a `dist/` build
+run through a symlink, those bad arguments exited with status 2, a Parakeet run on
+`-- -demo.mp4` exited 0, and SIGINT during an Accurate run exited 130 with no
+output file. The link step of `install.sh` (bash) and `build.sh` (zsh) ran against
+a temporary home folder: a foreign link and a regular file were kept, an earlier
+VoiceScribe link, a dangling link and a missing path were linked, and `~/.local`
+as a file printed a warning and exited 0.
+
+Not checked: stopping a real Deepgram upload. A stub recognizer that runs the same
+signal-handling code stopped with status 130 and saved nothing.
+
 ## Release 2.5.0, build 8
 
 This release adds the `voicescribe` command. `zsh test.sh` passed with a new
