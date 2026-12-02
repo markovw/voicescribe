@@ -1,15 +1,18 @@
 # Validation
 
-## Unreleased: command line, 2026-12-02
+## Release 2.5.0, build 8
 
-`zsh test.sh` passed with a new parser and output-destination regression. A
-`dist/` build was run through a `voicescribe` symlink on
-`examples/two-speakers-demo.mp4`. With the saved Deepgram setting it wrote
-`two-speakers-demo-transcribed.md` into a folder given as `-o out/`. With
-`--mode fast --model parakeet` it wrote an exact `-o nested/demo.md` in 17 s,
-creating the folder. SIGINT during an Accurate run exited 130 with no output file
-and no leftover temporary folder. Not checked: a Homebrew install of the
-`binary` stanza and a long recording.
+This release adds the `voicescribe` command. `zsh test.sh` passed with a new
+regression for argument parsing and output paths. The checks below ran on a
+`dist/` build through the `~/.local/bin/voicescribe` link, with
+`examples/two-speakers-demo.mp4` as input.
+
+- With the saved Deepgram setting, `-o out/` wrote `two-speakers-demo-transcribed.md` into that folder.
+- `--mode fast --model parakeet -o nested/demo.md` created the missing folder and wrote that exact file in 17 seconds.
+- SIGINT during an Accurate run exited with status 130. It left no output file and no temporary folder.
+- The installed build ran the same Parakeet command from `~/.local/bin` and exited with status 0.
+
+Not checked: the Homebrew `binary` stanza and a recording longer than one minute.
 
 ## Release 2.4.0, build 7
 
