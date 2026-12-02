@@ -102,10 +102,14 @@ if ! mv "$STAGING/VoiceScribe.app" "$TARGET"; then
   exit 1
 fi
 echo "Updated: $TARGET"
-# Command-line access for scripts and agents; an unrelated file is never replaced.
+# Command-line access for scripts and agents.
+# Only a missing or dangling path, or an earlier VoiceScribe link, is replaced. A failure
+# here never fails the install, which already succeeded.
 COMMAND="$HOME/.local/bin/voicescribe"
-if [[ ! -e "$COMMAND" || -L "$COMMAND" ]]; then
-  mkdir -p "${COMMAND:h}"
-  ln -sfn "$TARGET/Contents/MacOS/VoiceScribe" "$COMMAND"
+if [[ -e "$COMMAND" && ! ( -L "$COMMAND" && "$(readlink "$COMMAND")" == */VoiceScribe.app/Contents/MacOS/VoiceScribe ) ]]; then
+  echo "Skipped linking $COMMAND: something else is already there."
+elif mkdir -p "$(dirname "$COMMAND")" && ln -sfn "$TARGET/Contents/MacOS/VoiceScribe" "$COMMAND"; then
   echo "Linked $COMMAND. Run voicescribe --help for options."
+else
+  echo "Could not link $COMMAND. The app is installed; the command is optional."
 fi
