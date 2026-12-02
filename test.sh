@@ -13,6 +13,8 @@ swiftc -target arm64-apple-macosx14.0 -parse-as-library -module-cache-path "$ROO
 "$ROOT/.cache/audio-eof-tests" "$ROOT/Engine/.build/release/scribe"
 
 swiftc -target arm64-apple-macosx14.0 -parse-as-library -module-cache-path "$ROOT/.cache/modules" "${CORE_SOURCES[@]}" "$ROOT/Tests/RepositoryTests.swift" -o "$ROOT/.cache/repository-tests"
+swiftc -target arm64-apple-macosx14.0 -parse-as-library -module-cache-path "$ROOT/.cache/modules" "${CORE_SOURCES[@]}" "$ROOT/Sources/Application/TranscriptionService.swift" "$ROOT/Sources/Application/CommandLineOptions.swift" "$ROOT/Tests/CommandLineTests.swift" -o "$ROOT/.cache/command-line-tests"
+"$ROOT/.cache/command-line-tests"
 "$ROOT/.cache/repository-tests"
 if [[ -n "${VOICESCRIBE_TEST_PYTHON:-}" ]]; then
   "$VOICESCRIBE_TEST_PYTHON" "$ROOT/Tests/LocalModelTests.py"

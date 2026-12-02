@@ -12,4 +12,5 @@ cask "voicescribe" do
   depends_on macos: :sonoma
 
   app "VoiceScribe.app"
+  binary "#{appdir}/VoiceScribe.app/Contents/MacOS/VoiceScribe", target: "voicescribe"
 end
