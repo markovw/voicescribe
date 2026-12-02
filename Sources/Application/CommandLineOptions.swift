@@ -62,6 +62,7 @@ enum CommandLineOptions {
           --vocabulary <text> Names and terms the model should prefer.
       -q, --quiet             No progress output.
       -h, --help              Show this help.
+      --                      Ends the options. Put it last, before a file that starts with "-".
 
     Exit status: 0 saved, 1 failed, 2 invalid arguments, 130 stopped.
     """
@@ -86,9 +87,13 @@ enum CommandLineOptions {
         var language = preferences.cloudLanguage
         var vocabulary = preferences.vocabulary
         var quiet = false
+        var optionsEnded = false
         while let argument = rest.popFirst() {
+            /// A missing value, or another option in its place (`-o -q`), is a mistake, not a file name.
             func value() throws -> String {
-                guard let next = rest.popFirst() else { throw CommandLineError("\(argument) needs a value.") }
+                guard let next = rest.popFirst(), !next.isEmpty, !(next.hasPrefix("-") && next.count > 1) else {
+                    throw CommandLineError("\(argument) needs a value.")
+                }
                 return next
             }
             func choice<T>(_ names: KeyValuePairs<String, T>) throws -> T {
@@ -98,7 +103,14 @@ enum CommandLineOptions {
                 }
                 return parsed
             }
+            if optionsEnded || !argument.hasPrefix("-") {
+                guard source == nil else { throw CommandLineError("Give one input file.") }
+                source = url(argument)
+                continue
+            }
             switch argument {
+            case "--": optionsEnded = true
+            case "-": throw CommandLineError("Reading from stdin is not supported. Give a file path.")
             case "-h", "--help": return .help
             case "-o", "--output": output = try value()
             case "-f", "--format": format = try value()
@@ -111,10 +123,7 @@ enum CommandLineOptions {
                 let raw = try value()
                 guard let count = Int(raw), (0...10).contains(count) else { throw CommandLineError("--speakers must be 0 to 10.") }
                 speakers = count
-            default:
-                guard !argument.hasPrefix("-") || argument == "-" else { throw CommandLineError("Unknown option \(argument).") }
-                guard source == nil else { throw CommandLineError("Give one input file.") }
-                source = url(argument)
+            default: throw CommandLineError("Unknown option \(argument).")
             }
         }
         guard let source else { throw CommandLineError("Missing input file.") }

@@ -42,6 +42,10 @@ private func rejects(_ arguments: [String]) -> Bool {
         assert(job(["clip.mov", "--model", "auto"]).request.model == .automatic)
         assert(job(["clip.mov", "--mode", "deepgram", "--language", "multi"]).request.mode == .cloud)
 
+        // "--" ends the options, so a file may start with "-".
+        let dashed = job(["-q", "--", "-take.mov"])
+        assert(dashed.request.source.path == "/work/-take.mov" && dashed.quiet)
+
         // Help and mistakes.
         for help in [[], ["help"], ["--help"], ["transcribe", "-h"]] {
             guard case .help = try CommandLineOptions.parse(help, preferences: .init()) else { fatalError("expected help") }
@@ -49,7 +53,9 @@ private func rejects(_ arguments: [String]) -> Bool {
         for bad in [["transcribe"], ["convert", "a.mov"], ["transcribe", "a.mov", "b.mov"], ["transcribe", "a.mov", "--mode", "slow"],
                     ["transcribe", "a.mov", "--speakers", "11"], ["transcribe", "a.mov", "-f", "pdf"], ["transcribe", "a.mov", "-o"],
                     ["transcribe", "a.mov", "--verbose"],
-                    ["transcribe", "a.mov", "--mode", "cloud"], ["transcribe", "a.mov", "--model", "qwenSmall"]] {
+                    ["transcribe", "a.mov", "--mode", "cloud"], ["transcribe", "a.mov", "--model", "qwenSmall"],
+                    ["transcribe", "a.mov", "-o", ""], ["transcribe", "a.mov", "-o", "--quiet"], ["transcribe", "a.mov", "-f", "-q"],
+                    ["transcribe", "-"], ["transcribe", "--", "a.mov", "b.mov"]] {
             assert(rejects(bad), "accepted \(bad)")
         }
 

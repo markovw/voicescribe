@@ -20,6 +20,7 @@ The command prints only the absolute path of the saved file on stdout. Progress 
 | `--language` | `auto` `en` `ru` `multi` | The language for `deepgram`. The local models ignore it. |
 | `--vocabulary TEXT` | text | Names and terms the model should prefer. |
 | `-q` | | Turns off progress output. |
+| `--` | | Ends the options. Put it last, right before a file whose name starts with `-`. |
 
 Options you leave out take the values saved in the VoiceScribe app.
 
