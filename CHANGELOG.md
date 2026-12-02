@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.5.1
+
+- Ctrl-C now stops a `voicescribe` Deepgram run right away; before, the upload finished and the transcript was saved anyway.
+- A missing option value (`-o ""`, `-o -q`) is reported as an error instead of writing to the current folder or a file named `-q`. `--` marks the end of options, for files whose names start with `-`.
+- The installer no longer replaces a `~/.local/bin/voicescribe` link that points to another program, and a failure to create the link no longer fails the install.
+
 ## 2.5.0
 
 - New `voicescribe transcribe <file>` command. It transcribes without the window and saves Markdown, plain text, subtitles or JSON to a file or folder you choose. Scripts and agents can call it.
