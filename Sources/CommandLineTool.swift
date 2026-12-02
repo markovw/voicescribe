@@ -34,25 +34,28 @@ import Foundation
         // Stage names inside engine logs arrive only when polled, as in the app.
         let ticker = Timer(timeInterval: 0.5, repeats: true) { _ in MainActor.assumeIsolated { service.refreshProgress() } }
         RunLoop.main.add(ticker, forMode: .default)
-        // Ctrl-C or a supervisor's SIGTERM stops subprocesses and removes temporary audio.
+        // Ctrl-C or a supervisor's SIGTERM stops subprocesses, removes temporary audio and
+        // cancels the task, which is what interrupts a Deepgram upload.
+        var work: Task<Void, Never>?
         let stops = [SIGINT, SIGTERM].map { number -> DispatchSourceSignal in
             signal(number, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
-            source.setEventHandler { MainActor.assumeIsolated { service.cancel() } }
+            source.setEventHandler { MainActor.assumeIsolated { service.cancel(); work?.cancel() } }
             source.resume()
             return source
         }
-        Task { @MainActor in
+        work = Task { @MainActor in
             defer { withExtendedLifetime(stops) {} }
             do {
                 let transcript = try await service.transcribe(job.request, previous: nil)
+                try Task.checkCancellation()
                 if transcript.segments.isEmpty && !job.quiet { fputs("No speech detected.\n", stderr) }
                 let saved = try job.destination.write(transcript, format: job.format)
                 print(saved.path)
                 exit(0)
-            } catch is CancellationError {
-                fail("Stopped. Nothing was saved.", status: 130)
             } catch {
+                // A cancelled upload throws URLError.cancelled rather than CancellationError.
+                if error is CancellationError || Task.isCancelled { fail("Stopped. Nothing was saved.", status: 130) }
                 fail(error.localizedDescription, status: 1)
             }
         }
