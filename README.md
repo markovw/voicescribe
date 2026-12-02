@@ -19,6 +19,23 @@ extracted audio track to Deepgram Nova-3, with speaker labels on and Russian,
 English or mixed language. Deepgram bills usage to your account. The app sends
 vocabulary terms as Deepgram keyterms.
 
+## Command line
+
+The installer and `zsh build.sh` link `~/.local/bin/voicescribe` to the app, so
+scripts and agents can transcribe without the window:
+
+```sh
+voicescribe transcribe ~/Inbox/talk.mov -o ~/Notes/talk.md
+voicescribe transcribe talk.mov -o ~/Notes/ --mode accurate --speakers 2
+```
+
+The command prints the saved file path on stdout and progress on stderr. It
+exits 0 on success, 1 on failure, 2 on bad arguments and 130 when stopped. Unset
+options use the app's saved settings, so pass `--mode fast` or `--mode accurate`
+to keep audio on the Mac when the app is set to Deepgram. An existing folder or a
+path ending in `/` gets `<name>-transcribed.md` without overwriting. Any other
+path is the exact output file. `voicescribe --help` lists every option.
+
 ## Development
 
 ```sh

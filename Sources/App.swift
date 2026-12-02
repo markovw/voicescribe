@@ -19,7 +19,16 @@ import CoreText
     }
 }
 
-@main @MainActor struct VoiceScribeApp: App {
+/// One binary: `transcribe` and `help` run headless, anything else opens the window.
+@main @MainActor enum Launcher {
+    static func main() {
+        let arguments = Array(CommandLine.arguments.dropFirst())
+        if CommandLineTool.handles(arguments) { CommandLineTool.run(arguments) }
+        VoiceScribeApp.main()
+    }
+}
+
+@MainActor struct VoiceScribeApp: App {
 @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     init() {
         if let url = Bundle.main.url(forResource: "GeistMono", withExtension: "ttf", subdirectory: "Assets/Fonts") {
