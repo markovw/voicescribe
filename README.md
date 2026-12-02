@@ -34,7 +34,7 @@ exits 0 on success, 1 on failure, 2 on bad arguments and 130 when stopped. Unset
 options use the app's saved settings, so pass `--mode fast` or `--mode accurate`
 to keep audio on the Mac when the app is set to Deepgram. An existing folder or a
 path ending in `/` gets `<name>-transcribed.md` without overwriting. Any other
-path is the exact output file. `voicescribe --help` lists every option.
+path is the exact output file. `voicescribe --help` lists every option; [docs/CLI.md](docs/CLI.md) is a short guide to hand an agent.
 
 ## Development
 
