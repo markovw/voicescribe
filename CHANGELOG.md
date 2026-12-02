@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.5.0
+
+- New `voicescribe transcribe <file>` command. It transcribes without the window and saves Markdown, plain text, subtitles or JSON to a file or folder you choose. Scripts and agents can call it.
+- The installer and `build.sh` link the command to `~/.local/bin/voicescribe`.
+
 ## 2.4.0
 
 - Transcribe several files or a whole folder at once: each file is saved automatically, already transcribed files are skipped, and failures do not stop the queue.
