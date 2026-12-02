@@ -21,20 +21,14 @@ vocabulary terms as Deepgram keyterms.
 
 ## Command line
 
-The installer and `zsh build.sh` link `~/.local/bin/voicescribe` to the app, so
-scripts and agents can transcribe without the window:
+The installer and `zsh build.sh` link `~/.local/bin/voicescribe` to the app. Scripts and agents can then transcribe without opening the window:
 
 ```sh
-voicescribe transcribe ~/Inbox/talk.mov -o ~/Notes/talk.md
+voicescribe transcribe ~/Inbox/talk.mov -o ~/Notes/talk.md --mode fast
 voicescribe transcribe talk.mov -o ~/Notes/ --mode accurate --speakers 2
 ```
 
-The command prints the saved file path on stdout and progress on stderr. It
-exits 0 on success, 1 on failure, 2 on bad arguments and 130 when stopped. Unset
-options use the app's saved settings, so pass `--mode fast` or `--mode accurate`
-to keep audio on the Mac when the app is set to Deepgram. An existing folder or a
-path ending in `/` gets `<name>-transcribed.md` without overwriting. Any other
-path is the exact output file. `voicescribe --help` lists every option; [docs/CLI.md](docs/CLI.md) is a short guide to hand an agent.
+The command prints the path of the saved file on stdout and progress on stderr. Options you leave out take the app's saved settings. If the app is set to Deepgram, pass `--mode fast` or `--mode accurate` to keep the audio on the Mac. `voicescribe --help` lists every option. [docs/CLI.md](docs/CLI.md) is a one-page guide to give an agent.
 
 ## Development
 

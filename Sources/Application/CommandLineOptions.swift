@@ -38,21 +38,28 @@ struct CommandLineError: LocalizedError {
 }
 
 enum CommandLineOptions {
+    /// Command-line names, matching the app's labels: Fast, Accurate, Deepgram, Auto.
+    static let modes: KeyValuePairs<String, TranscriptionMode> = ["fast": .fast, "accurate": .accurate, "deepgram": .cloud]
+    static let models: KeyValuePairs<String, RecognitionModel> = ["auto": .automatic, "parakeet": .parakeet,
+        "qwen-small": .qwenSmall, "qwen": .qwen, "moss": .moss]
+    static let languages: KeyValuePairs<String, CloudLanguage> = ["auto": .automatic, "en": .english,
+        "ru": .russian, "multi": .multilingual]
+
     static let usage = """
     Usage: voicescribe transcribe <file> [options]
 
-    Transcribes an audio or video file locally and prints the saved transcript path.
-    Progress goes to stderr. Unset options use the app's saved settings.
+    Transcribes one audio or video file and prints the path of the saved transcript.
+    Progress and errors go to stderr. Options you leave out take the app's saved settings.
 
     Options:
-      -o, --output <path>     Output file, or folder when it exists or ends with "/".
-                              Default: the app's save folder, or beside the source.
-      -f, --format <format>   md, txt, srt, vtt or json. Default: md, or the output file's extension.
-          --mode <mode>       fast, accurate or cloud.
-          --model <model>     automatic, parakeet, qwenSmall, qwen or moss.
-          --speakers <n>      Known speaker count, 0 for automatic.
-          --language <code>   Cloud only: auto, en, ru or multi.
-          --vocabulary <text> Names and terms to prefer.
+      -o, --output <path>     Output file. A folder if it exists or ends with "/".
+                              Without it, the app's save folder or the source's folder.
+      -f, --format <format>   md, txt, srt, vtt or json. Default md, or the output file's extension.
+          --mode <mode>       fast, accurate or deepgram. Fast and accurate run on this Mac.
+          --model <model>     auto, parakeet, qwen-small, qwen or moss. Fast and accurate only.
+          --speakers <n>      Number of speakers, 0 to 10. 0 detects them.
+          --language <code>   auto, en, ru or multi. Deepgram only.
+          --vocabulary <text> Names and terms the model should prefer.
       -q, --quiet             No progress output.
       -h, --help              Show this help.
 
@@ -84,18 +91,20 @@ enum CommandLineOptions {
                 guard let next = rest.popFirst() else { throw CommandLineError("\(argument) needs a value.") }
                 return next
             }
-            func choice<T: RawRepresentable>(_ type: T.Type) throws -> T where T.RawValue == String {
+            func choice<T>(_ names: KeyValuePairs<String, T>) throws -> T {
                 let raw = try value()
-                guard let parsed = T(rawValue: raw) else { throw CommandLineError("Unknown \(argument) value \"\(raw)\".") }
+                guard let parsed = names.first(where: { $0.key == raw })?.value else {
+                    throw CommandLineError("Unknown \(argument) value \"\(raw)\". Use \(names.dropLast().map(\.key).joined(separator: ", ")) or \(names.last!.key).")
+                }
                 return parsed
             }
             switch argument {
             case "-h", "--help": return .help
             case "-o", "--output": output = try value()
             case "-f", "--format": format = try value()
-            case "--mode": mode = try choice(TranscriptionMode.self)
-            case "--model": model = try choice(RecognitionModel.self)
-            case "--language": language = try choice(CloudLanguage.self)
+            case "--mode": mode = try choice(modes)
+            case "--model": model = try choice(models)
+            case "--language": language = try choice(languages)
             case "--vocabulary": vocabulary = try value()
             case "-q", "--quiet": quiet = true
             case "--speakers":

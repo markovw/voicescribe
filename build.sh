@@ -107,5 +107,5 @@ COMMAND="$HOME/.local/bin/voicescribe"
 if [[ ! -e "$COMMAND" || -L "$COMMAND" ]]; then
   mkdir -p "${COMMAND:h}"
   ln -sfn "$TARGET/Contents/MacOS/VoiceScribe" "$COMMAND"
-  echo "Command: $COMMAND (voicescribe --help)"
+  echo "Linked $COMMAND. Run voicescribe --help for options."
 fi

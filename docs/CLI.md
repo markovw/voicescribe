@@ -1,38 +1,35 @@
-# voicescribe CLI (for agents)
+# Command-line guide for agents
 
-Transcribe one audio or video file on this Mac and save the transcript.
+`voicescribe transcribe` turns one audio or video file into a transcript file.
 
 ```sh
 voicescribe transcribe <input> -o <output.md> --mode fast --model parakeet -q
 ```
 
-- stdout: the absolute path of the saved file, nothing else.
-- stderr: progress and errors.
-- Exit codes: 0 saved, 1 failed, 2 bad arguments, 130 stopped.
-- Run one file at a time. `parakeet` is the fastest model; `qwen` is slower but more accurate.
+The command prints only the absolute path of the saved file on stdout. Progress and errors go to stderr. The exit status is 0 when the file is saved, 1 when transcription fails, 2 for invalid arguments and 130 when the run is stopped. Run one file at a time.
 
 ## Options
 
-| Option | Values | Notes |
+| Option | Values | Behavior |
 | --- | --- | --- |
-| `-o PATH` | file or folder | A file path is written exactly and replaced if it exists. An existing folder or a path ending in `/` gets `<name>-transcribed.md`, with `-2` and so on added instead of overwriting. If you leave it out, the app's save folder is used, or the folder of the source. |
-| `-f FORMAT` | `md` `txt` `srt` `vtt` `json` | Default `md`, or the extension of the `-o` file. |
-| `--mode` | `fast` `accurate` `cloud` | `fast` and `accurate` run locally. `cloud` uploads the audio to Deepgram. Always set this option. |
-| `--model` | `automatic` `parakeet` `qwenSmall` `qwen` `moss` | Applies to the local modes and is ignored with `cloud`. |
-| `--speakers N` | `0`–`10` | Use it when you know the speaker count. `0` means automatic. |
-| `--language` | `auto` `en` `ru` `multi` | Applies to `cloud` only. |
-| `--vocabulary TEXT` | free text | Names and terms the model should prefer. |
+| `-o PATH` | file or folder | The command writes a file path exactly and replaces an existing file. It treats an existing folder, or a path that ends in `/`, as a folder and saves `<name>-transcribed.md` there. A second transcript of the same source gets `-2` instead of overwriting. Without `-o`, the file goes to the app's save folder or the source's folder. |
+| `-f FORMAT` | `md` `txt` `srt` `vtt` `json` | The default is `md`, or the extension of the `-o` file. |
+| `--mode` | `fast` `accurate` `deepgram` | `fast` and `accurate` run on this Mac. `deepgram` uploads the audio to Deepgram. Always pass a mode. |
+| `--model` | `auto` `parakeet` `qwen-small` `qwen` `moss` | The model for `fast` and `accurate`. `deepgram` ignores it. |
+| `--speakers N` | 0 to 10 | The number of speakers when you know it. 0 detects them. |
+| `--language` | `auto` `en` `ru` `multi` | The language for `deepgram`. The local models ignore it. |
+| `--vocabulary TEXT` | text | Names and terms the model should prefer. |
 | `-q` | | Turns off progress output. |
 
-Any option you don't set takes the value saved in the VoiceScribe app.
+Options you leave out take the values saved in the VoiceScribe app.
 
 ## Choosing a model
 
-- English, clean audio: `--mode fast --model parakeet`. This is the fastest.
-- Hard audio, accents, or other languages: `--mode accurate --model qwen`.
-- Unsure: `--mode fast --model automatic`. The app analyses the audio and picks a model.
-- `moss` is experimental and meant for overlapping speech.
+- For clear English, use `--mode fast --model parakeet`. It is the fastest model.
+- For noisy audio, accents or other languages, use `--mode accurate --model qwen`.
+- If you are unsure, use `--mode fast --model auto`. The app measures the audio and picks a model.
+- `moss` is experimental. It is for overlapping speech.
 
 ## Markdown output
 
-The file starts with `# <title>`, a `Duration:` line and a `## Speakers` list. A `## Transcript` section follows, with one `### HH:MM:SS.mmm–HH:MM:SS.mmm · Speaker N [Speaker N]` heading per turn and the text quoted with `>`.
+The file starts with a `# <title>` heading, a `Duration:` line and a `## Speakers` list. The `## Transcript` section follows. Each speaker turn has a heading such as `### 00:00:04.160–00:00:07.200 · Speaker 1 [Speaker 1]`, and its text is quoted with `>`.

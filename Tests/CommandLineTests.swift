@@ -38,7 +38,9 @@ private func rejects(_ arguments: [String]) -> Bool {
         let tuned = job(["--mode", "accurate", "clip.mov", "--speakers", "3", "--language", "en", "-q"], saved)
         assert(tuned.request.mode == .accurate && tuned.request.model == saved.accurateModel)
         assert(tuned.request.speakerCount == 3 && tuned.request.cloudLanguage == .english && tuned.quiet)
-        assert(job(["clip.mov", "--model", "qwenSmall"]).request.model == .qwenSmall)
+        assert(job(["clip.mov", "--model", "qwen-small"]).request.model == .qwenSmall)
+        assert(job(["clip.mov", "--model", "auto"]).request.model == .automatic)
+        assert(job(["clip.mov", "--mode", "deepgram", "--language", "multi"]).request.mode == .cloud)
 
         // Help and mistakes.
         for help in [[], ["help"], ["--help"], ["transcribe", "-h"]] {
@@ -46,7 +48,8 @@ private func rejects(_ arguments: [String]) -> Bool {
         }
         for bad in [["transcribe"], ["convert", "a.mov"], ["transcribe", "a.mov", "b.mov"], ["transcribe", "a.mov", "--mode", "slow"],
                     ["transcribe", "a.mov", "--speakers", "11"], ["transcribe", "a.mov", "-f", "pdf"], ["transcribe", "a.mov", "-o"],
-                    ["transcribe", "a.mov", "--verbose"]] {
+                    ["transcribe", "a.mov", "--verbose"],
+                    ["transcribe", "a.mov", "--mode", "cloud"], ["transcribe", "a.mov", "--model", "qwenSmall"]] {
             assert(rejects(bad), "accepted \(bad)")
         }
 
