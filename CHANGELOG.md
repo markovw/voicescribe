@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `voicescribe transcribe <file>` transcribes from the command line and saves Markdown (or txt, srt, vtt, json) to a chosen file or folder, for scripts, folder watchers and agents. The installer links the command into `~/.local/bin`.
+
 ## 2.4.0
 
 - Transcribe several files or a whole folder at once: each file is saved automatically, already transcribed files are skipped, and failures do not stop the queue.

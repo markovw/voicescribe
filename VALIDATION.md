@@ -1,5 +1,16 @@
 # Validation
 
+## Unreleased: command line, 2026-12-02
+
+`zsh test.sh` passed with a new parser and output-destination regression. A
+`dist/` build was run through a `voicescribe` symlink on
+`examples/two-speakers-demo.mp4`. With the saved Deepgram setting it wrote
+`two-speakers-demo-transcribed.md` into a folder given as `-o out/`. With
+`--mode fast --model parakeet` it wrote an exact `-o nested/demo.md` in 17 s,
+creating the folder. SIGINT during an Accurate run exited 130 with no output file
+and no leftover temporary folder. Not checked: a Homebrew install of the
+`binary` stanza and a long recording.
+
 ## Release 2.4.0, build 7
 
 This release adds batch transcription with a remembered save folder, the queue view,
