@@ -1,5 +1,24 @@
 # Validation
 
+## Unreleased: faster voice detection (branch perf/overlap-diarization)
+
+Community voice clustering now moves its analysis window by 20% instead of 10%,
+and Accurate runs voice detection beside Qwen/MOSS recognition instead of after
+it. `zsh test.sh` passed with a new pipeline regression for the Accurate voice
+timeline. On an M4 Pro with cached models, a synthetic 30-minute clip (the demo
+repeated) ran end to end through the `dist/` binary:
+
+- Fast, Parakeet, 2 speakers (Community): 21.6 s before, 12.9 s after.
+- Accurate, Qwen3 1.7B, 2 speakers: 68.7 s before, 51.7 s after.
+- Fast, Parakeet, detected speakers (Nemotron): 8.5 s before and after.
+
+Text and speaker labels were identical before and after; 3 of 595 and 2 of 652
+segments moved boundaries slightly. Community profiles at 10%, 20% and 30% steps
+agreed frame for frame; 50% lost 26 s of speech.
+
+Not checked: real recordings with overlapping speech, noisy audio or more than
+two speakers, where the coarser step may change clustering.
+
 ## Release 2.5.1, build 9
 
 This release fixes the `voicescribe` command. `zsh test.sh` passed with new
