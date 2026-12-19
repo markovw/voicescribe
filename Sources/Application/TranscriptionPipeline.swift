@@ -135,6 +135,27 @@ import Foundation
             return ["audio": plan.paths[index], "output": folder.appendingPathComponent("words-\(index).json").path, "model": choice.model.rawValue,
                 "sourceIndex": String(index + 1), "sourceCount": String(plan.paths.count)]
         }
+        // Voice detection needs only the audio, not recognized text. Run it
+        // beside the Python recognizer instead of after it, then hand the
+        // timeline to the engine exactly as the Fast profile path does.
+        var voiceDetection: Task<[Int: URL], Error>?
+        let missingTimelines = sourceSpeakers || jobs.isEmpty ? [] : plan.paths.indices.filter { timelines[$0] == nil }
+        if !missingTimelines.isEmpty {
+            let paths = plan.paths
+            var baseArgs = ["--speaker-model", selectedVoice.rawValue]
+            if selectedVoice == .community && sourceSpeakerCount > 0 { baseArgs += ["--speakers", String(sourceSpeakerCount)] }
+            let voiceArgs = baseArgs
+            voiceDetection = Task.detached {
+                var detected: [Int: URL] = [:]
+                for index in missingTimelines {
+                    let profileURL = folder.appendingPathComponent("voices-\(index).json")
+                    try runner.run(executable: engine, arguments: ["profile-audio", paths[index], "--output", profileURL.path] + voiceArgs,
+                        log: folder.appendingPathComponent("profile-\(index).log"))
+                    detected[index] = profileURL
+                }
+                return detected
+            }
+        }
         if !jobs.isEmpty {
             do {
                 try await localRuntime.run(runner: runner, jobs: jobs, terms: selectedVocabulary, folder: folder) { [self] stage, log in
@@ -142,6 +163,8 @@ import Foundation
                     logURL = log
                 }
             } catch {
+                // Never delete the work folder under a running voice detector.
+                _ = try? await voiceDetection?.value
                 try Task.checkCancellation()
                 // Only Auto may change a model after failure. A manual
                 // selection fails visibly instead of being substituted.
@@ -156,6 +179,10 @@ import Foundation
                     logURL = log
                 }
             }
+        }
+        if let voiceDetection {
+            for (index, url) in try await voiceDetection.value { timelines[index] = url }
+            try Task.checkCancellation()
         }
         var refined = Transcript(title: source.deletingPathExtension().lastPathComponent + "-transcribed",
             sourcePath: source.path, duration: duration, segments: [], audioLayout: progress.audioInfo, modelSummary: progress.modelInfo)

@@ -119,6 +119,14 @@ private final class FixtureProcess: ProcessRunning, @unchecked Sendable {
         let loneInspect = lone.commands.first { $0[0] == "inspect-audio" }!
         assert(loneInspect[loneInspect.firstIndex(of: "--layout")! + 1] != "tracks")
         assert(loneResult.audioLayout?.hasPrefix("Mixed audio") == true)
+        // Accurate detects voices beside recognition and hands the engine that
+        // timeline, with the same voice model and known count it would use itself.
+        let loneProfile = lone.commands.first { $0[0] == "profile-audio" }
+        assert(loneProfile.map { Array($0.suffix(4)) } == ["--speaker-model", "community", "--speakers", "2"], "\(String(describing: loneProfile))")
+        let loneTranscribe = lone.commands.first { $0[0] == "transcribe" }!
+        let timeline = loneTranscribe[loneTranscribe.firstIndex(of: "--speaker-timeline")! + 1]
+        assert(timeline == loneProfile![loneProfile!.firstIndex(of: "--output")! + 1])
+        assert(loneTranscribe.contains("--aligned-words") && loneTranscribe.contains("--diarize"))
 
         // Auto may recover from MOSS failures; a manual MOSS choice must fail visibly.
         let autoProcess = FixtureProcess()
