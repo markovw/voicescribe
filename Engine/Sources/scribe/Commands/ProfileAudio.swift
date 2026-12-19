@@ -69,7 +69,10 @@ enum LocalVoiceAnalysis {
                 frameCount: result.frameCount, minDurationSeconds: Float(minTurn))
             return (intervals.map { .init(speaker: "S\($0.speakerIndex + 1)", start: Double($0.startSeconds), end: Double($0.endSeconds)) }, nil)
         }
-        var config = OfflineDiarizerConfig(clusteringThreshold: 0.6, segmentationStepRatio: 0.1, minSegmentDuration: minTurn)
+        // A 20% window hop halves segmentation and embedding work versus 10%
+        // (19 s → 8 s per 30 min on M4 Pro) with the same timeline on the
+        // synthetic fixtures; 50% began dropping speech.
+        var config = OfflineDiarizerConfig(clusteringThreshold: 0.6, segmentationStepRatio: 0.2, minSegmentDuration: minTurn)
         config.postProcessing.exclusiveSegments = false
         config.zeroVoteReembed.enabled = true
         if let speakers { config.clustering.numSpeakers = speakers }
